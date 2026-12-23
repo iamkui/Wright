@@ -321,6 +321,18 @@ internal class SplitKeyboardGap {
         return if (right - left < 1f) null else left to right
     }
 
+    /**
+     * 顶部栏分体中缝（窗口横坐标）：中缝已填满背景时直接对齐空格底排（row 3），
+     * 避免 18 键等不等宽合并布局因上/下排键宽错位导致顶栏中缝偏右或过窄。
+     */
+    fun barGapX(): Pair<Float, Float>? {
+        if (!exposed || rows.isEmpty()) return null
+        if (filled) {
+            rows[3]?.let { r -> if (r.width >= 1f) return r.left to r.right }
+        }
+        return gapX()
+    }
+
     /** 指定行中缝的窗口坐标矩形（0..2 为字母行，3 为空格底排）。 */
     fun rowBounds(row: Int): Rect? = if (!exposed) null else rows[row]
 

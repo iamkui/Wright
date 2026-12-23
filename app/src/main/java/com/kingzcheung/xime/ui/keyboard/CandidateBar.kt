@@ -550,7 +550,7 @@ fun CandidateBar(
     // 浮窗不受中缝裁剪影响，排进键盘的整行编码也要完整保留（#805）。
     val splitGap = LocalSplitKeyboardGap.current
     val joining = LocalSplitJoinMotion.current?.active
-    val splitGapX = splitGap?.gapX()?.takeIf {
+    val splitGapX = splitGap?.barGapX()?.takeIf {
         joining?.joined != true && state !is CandidateBarState.ClipboardDisplay && autofillChips.isEmpty()
     }
     val barView = LocalView.current

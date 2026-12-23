@@ -1,5 +1,11 @@
 package com.kingzcheung.xime.ui.keyboard
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -9,16 +15,18 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
@@ -28,6 +36,7 @@ import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.kingzcheung.xime.keyboard.ToolbarAction
@@ -132,8 +141,6 @@ internal fun LandscapeSplitGapActions(
     gap: SplitKeyboardGap,
     actions: List<ToolbarAction>,
     visuals: CandidateBarVisuals,
-    voiceAmplitude: Float,
-    voiceState: RecognitionState,
     onCursorMove: ((Int) -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
@@ -201,47 +208,70 @@ internal fun LandscapeSplitGapActions(
             }
         }
 
-        // 中缝底排（与空格行齐平）：剪贴板 + 收起键盘。
+        // 中缝底排（与空格行 row 3 齐平）：直接使用完整的空格行中缝宽度（不与字母行求交集，避免 18 键错位挤窄和偏移）。
         val visibleActions = actions.filterNot { it.item is ToolbarButtonItem.Blank }
         if (bottomRect != null && visibleActions.isNotEmpty()) {
-            val bottomLeft = maxOf(bottomRect.left, commonX?.first ?: bottomRect.left)
-            val bottomRight = minOf(bottomRect.right, commonX?.second ?: bottomRect.right)
-            val bottomW = bottomRight - bottomLeft
+            val bottomLeft = bottomRect.left
+            val bottomW = bottomRect.width
             val bottomH = bottomRect.height
             if (bottomW >= 24f && bottomH >= 20f) {
                 val widthDp = with(density) { bottomW.toDp() }
                 val heightDp = with(density) { bottomH.toDp() }
-                val iconSize = when {
-                    widthDp < 72.dp -> 20.dp
-                    widthDp < 96.dp -> 22.dp
-                    else -> 24.dp
-                }
-                CompositionLocalProvider(LocalInlineQuickActionEditor provides null) {
-                    Row(
-                        modifier = Modifier
-                            .offset {
-                                IntOffset(
-                                    (bottomLeft - origin.x).roundToInt(),
-                                    (bottomRect.top - origin.y).roundToInt(),
+                val slotWidthDp = widthDp / visibleActions.size
+                val iconSize = minOf(27.dp, (slotWidthDp - 8.dp).coerceAtLeast(22.dp))
+                val pressOverlay = if (protectedVisuals.isDarkTheme) Color.White.copy(alpha = 0.16f)
+                    else Color.Black.copy(alpha = 0.09f)
+                val pillCorner = com.kingzcheung.xime.ui.theme.KeyShapes.current.radius(LocalKeyCornerRadius.current)
+                val pillShape = remember(pillCorner) { RoundedCornerShape(pillCorner) }
+                Row(
+                    modifier = Modifier
+                        .offset {
+                            IntOffset(
+                                (bottomLeft - origin.x).roundToInt(),
+                                (bottomRect.top - origin.y).roundToInt(),
+                            )
+                        }
+                        .width(widthDp)
+                        .height(heightDp)
+                        .padding(horizontal = 4.dp)
+                        .glassTextHalo(textSurface?.halo)
+                        .testTag("landscape-split-gap-actions"),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    visibleActions.forEach { action ->
+                        val source = remember(action.item.id) { MutableInteractionSource() }
+                        val pressed by source.collectIsPressedAsState()
+                        val pressAlpha by animateFloatAsState(
+                            targetValue = if (pressed) 1f else 0f,
+                            animationSpec = tween(if (pressed) 0 else 220),
+                            label = "split-gap-action-${action.item.id}",
+                        )
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .padding(vertical = 3.dp)
+                                .clip(pillShape)
+                                .background(
+                                    if (action.active) protectedVisuals.accentColor.copy(alpha = 0.22f)
+                                    else pressOverlay.copy(alpha = pressOverlay.alpha * pressAlpha),
                                 )
-                            }
-                            .width(widthDp)
-                            .height(heightDp)
-                            .padding(horizontal = 2.dp)
-                            .glassTextHalo(textSurface?.halo)
-                            .testTag("landscape-split-gap-actions"),
-                        horizontalArrangement = Arrangement.SpaceEvenly,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        visibleActions.forEach { action ->
-                            ToolbarActionButton(
-                                action = action,
-                                visuals = protectedVisuals,
-                                tint = protectedVisuals.textColor,
-                                amplitude = voiceAmplitude,
-                                voiceState = voiceState,
-                                modifier = Modifier.weight(1f).fillMaxHeight(),
-                                iconSize = iconSize,
+                                .clickable(
+                                    interactionSource = source,
+                                    indication = null,
+                                    role = Role.Button,
+                                    onClickLabel = action.item.label,
+                                    onClick = action.onClick,
+                                )
+                                .testTag("landscape-split-gap-action:${action.item.id}"),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            ToolbarButtonIcon(
+                                item = action.item,
+                                tint = if (action.active) protectedVisuals.accentColor else protectedVisuals.textColor,
+                                active = action.active,
+                                modifier = Modifier.size(iconSize),
                             )
                         }
                     }

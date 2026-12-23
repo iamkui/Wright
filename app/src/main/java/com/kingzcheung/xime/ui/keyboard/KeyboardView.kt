@@ -1436,7 +1436,7 @@ fun KeyboardView(
         // 横屏固定键盘：分体时底部按钮放到中缝底排（方案二），非分体开数字行时兜底到数字行左右两端，均不再挤进菜单。
         val landscapeInlineBottomPlaced = isLandscape && !state.isFloatingMode && !state.handwritingExpanded &&
             state.bottomRowDp == 0 && state.bottomButtons.isNotEmpty() &&
-            (splitKeyboardGap.gapX() != null || numberRowShown(
+            (splitKeyboardGap.barGapX() != null || numberRowShown(
                 inputPreferences.numberRow,
                 !state.isAsciiMode && state.inputProfile.layout.kind == com.kingzcheung.xime.settings.LayoutKind.ZHUYIN,
             ))
@@ -3229,7 +3229,6 @@ fun KeyboardView(
                     accentColor = accentColor,
                     candidateSelectedTextColor = candidateSelectedTextColor,
                     keyBgColor = keyBgColor,
-                    voiceAmplitudeState = voiceAmplitudeState,
                     callbacks = callbacks,
                 )
             }
@@ -4343,7 +4342,6 @@ private fun LandscapeSplitGapActionsHost(
     accentColor: Color,
     candidateSelectedTextColor: Color,
     keyBgColor: Color,
-    voiceAmplitudeState: State<Float>,
     callbacks: KeyboardCallbacks,
 ) {
     LandscapeSplitGapActions(
@@ -4358,8 +4356,6 @@ private fun LandscapeSplitGapActionsHost(
             isDarkTheme = state.isDarkTheme,
             preeditBackgroundColor = keyBgColor,
         ),
-        voiceAmplitude = voiceAmplitudeState.value,
-        voiceState = state.voiceRecognitionState,
         onCursorMove = callbacks.onCursorMove,
     )
 }
