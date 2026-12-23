@@ -713,7 +713,6 @@ fun CandidateBar(
             return@Column
         }
         if (state is CandidateBarState.Idle && useNumberRowBar) {
-            val numberRowOuterX = splitGap?.outerX?.takeIf { joining?.joined != true }
             TopBarNumberRow(
                 keys = numberRowKeys,
                 visuals = protectedVisuals,
@@ -721,8 +720,6 @@ fun CandidateBar(
                 iconButtonContainer = iconButtonContainer,
                 onInput = onNumberRowInput!!,
                 onMenuClick = { callbacks.onLogoClick?.invoke() },
-                splitGapX = splitGapX,
-                splitOuterX = numberRowOuterX,
                 landscapeFallbackActions = if (isLandscape) landscapeFallbackActions else emptyList(),
             )
             return@Column
@@ -1363,8 +1360,6 @@ private fun TopBarNumberRow(
     iconButtonContainer: Color,
     onInput: (String) -> Unit,
     onMenuClick: () -> Unit,
-    splitGapX: Pair<Float, Float>? = null,
-    splitOuterX: Pair<Float, Float>? = null,
     landscapeFallbackActions: List<ToolbarAction> = emptyList(),
 ) {
     val scale = LocalCandidateSizeFactor.current
@@ -1378,99 +1373,8 @@ private fun TopBarNumberRow(
     val numberRowHalfGap = ((LocalKeyboardInputPreferences.current.keyGapHorizontalDp ?: 4f) / 2f).coerceIn(0f, 6f).dp
     val pressOverlayColor = if (visuals.isDarkTheme) Color.White.copy(alpha = 0.16f) else Color.Black.copy(alpha = 0.09f)
 
+    // 数字行始终保持整行连贯（不随分体拆分），避免开关菜单或切换面板时数字行出现跳变。
     val extraActions = landscapeFallbackActions.filterNot { it.item is com.kingzcheung.xime.keyboard.ToolbarButtonItem.Blank }
-
-    if (splitGapX != null) {
-        val splitAt = (keys.size + 1) / 2
-        val leftKeys = keys.take(splitAt)
-        val rightKeys = keys.drop(splitAt)
-        val menuWeight = if (extraActions.isNotEmpty()) 1.05f else 1.35f
-        val extraWeight = 1.05f
-        val rightTotalWeight = rightKeys.size.toFloat() + menuWeight + extraActions.size * extraWeight
-        SplitGapRow(
-            gapWindowX = splitGapX,
-            modifier = Modifier.fillMaxWidth().height(44.dp).testTag("top-bar-number-row"),
-            outerWindowX = splitOuterX,
-            left = { leftWidth, rightWidth ->
-                // 左侧 1..5 与右侧 6..0 保持一致的单键宽度，靠左对齐键盘左缘，避免左侧数字被拉宽显大。
-                val matchedLeftWidth = if (rightTotalWeight > 0f && rightWidth > 0.dp) {
-                    (rightWidth * (leftKeys.size / rightTotalWeight)).coerceAtMost(leftWidth)
-                } else leftWidth
-                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.CenterStart) {
-                    Row(
-                        modifier = Modifier.width(matchedLeftWidth).fillMaxHeight(),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        leftKeys.forEachIndexed { index, key ->
-                            NumberRowDigitKey(
-                                index = index,
-                                key = key,
-                                visuals = visuals,
-                                scale = scale,
-                                swipeThresholdPx = swipeThresholdPx,
-                                keyBg = keyBg,
-                                keyCorner = keyCorner,
-                                keyShape = keyShape,
-                                liquidEdge = liquidEdge,
-                                numberRowHalfGap = numberRowHalfGap,
-                                pressOverlayColor = pressOverlayColor,
-                                onInput = onInput,
-                                modifier = Modifier.weight(1f).fillMaxHeight(),
-                            )
-                        }
-                    }
-                }
-            },
-            right = { _, _ ->
-                Row(modifier = Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
-                    rightKeys.forEachIndexed { offset, key ->
-                        NumberRowDigitKey(
-                            index = splitAt + offset,
-                            key = key,
-                            visuals = visuals,
-                            scale = scale,
-                            swipeThresholdPx = swipeThresholdPx,
-                            keyBg = keyBg,
-                            keyCorner = keyCorner,
-                            keyShape = keyShape,
-                            liquidEdge = liquidEdge,
-                            numberRowHalfGap = numberRowHalfGap,
-                            pressOverlayColor = pressOverlayColor,
-                            onInput = onInput,
-                            modifier = Modifier.weight(1f).fillMaxHeight(),
-                        )
-                    }
-                    NumberRowMenuButton(
-                        iconTint = iconTint,
-                        scale = scale,
-                        keyBg = keyBg,
-                        keyCorner = keyCorner,
-                        keyShape = keyShape,
-                        liquidEdge = liquidEdge,
-                        numberRowHalfGap = numberRowHalfGap,
-                        pressOverlayColor = pressOverlayColor,
-                        onMenuClick = onMenuClick,
-                        modifier = Modifier.weight(menuWeight).fillMaxHeight(),
-                    )
-                    extraActions.forEach { action ->
-                        NumberRowFallbackActionButton(
-                            action = action,
-                            iconTint = iconTint,
-                            scale = scale,
-                            keyBg = keyBg,
-                            keyCorner = keyCorner,
-                            keyShape = keyShape,
-                            liquidEdge = liquidEdge,
-                            numberRowHalfGap = numberRowHalfGap,
-                            pressOverlayColor = pressOverlayColor,
-                            modifier = Modifier.weight(extraWeight).fillMaxHeight(),
-                        )
-                    }
-                }
-            },
-        )
-        return
-    }
 
     Row(
         modifier = Modifier.fillMaxWidth().height(44.dp).testTag("top-bar-number-row"),
