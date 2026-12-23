@@ -256,7 +256,7 @@ private fun NumberRows(
             }
             Column(Modifier.weight(NineGridFrame.ACTION).fillMaxHeight().testTag("number-actions")) {
                 SwipeableIconKeyButton(
-                    icon = rememberVectorPainter(Icons.AutoMirrored.Outlined.Backspace),
+                    icon = rememberVectorPainter(KeyboardActionIcons.backspace(LocalKeyboardInputPreferences.current.keyFontWeight)),
                     onClick = { onKeyPress("delete") }, backgroundColor = specialKeyBackgroundColor,
                     iconColor = specialKeyTextColor, modifier = Modifier.weight(1f).testTag("number-delete-key"),
                     swipeText = "清空", onSwipe = { onKeyPress("clear_composition") },

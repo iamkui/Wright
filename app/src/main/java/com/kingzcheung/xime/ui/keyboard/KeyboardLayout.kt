@@ -734,7 +734,7 @@ fun KeyboardLayout(
                 // 删除键：26 键在第三行末尾，注音在第四行末尾。
                 val deleteKey: @Composable (Modifier) -> Unit = { keyModifier ->
                     SwipeableIconKeyButton(
-                        icon = rememberVectorPainter(Icons.AutoMirrored.Outlined.Backspace),
+                        icon = rememberVectorPainter(KeyboardActionIcons.backspace(LocalKeyboardInputPreferences.current.keyFontWeight)),
                         onClick = { if (!shiftSlideTargets.ctrlBackspace()) onKeyPress("delete") },
                         backgroundColor = specialKeyBackgroundColor,
                         iconColor = specialKeyTextColor,
@@ -2072,22 +2072,25 @@ internal fun ShiftCapsKeyButton(
     ) {
         // 空心箭头＝小写，实心＝下一个字母大写，实心加底横线＝大写锁定。
         // Shift 键分词开着并且在打拼音：键面写「分词」，点了就是它（印什么出什么）。
+        val inputPrefs = LocalKeyboardInputPreferences.current
+        val keyWeight = inputPrefs.keyFontWeight
+        val keyTextWeight = inputPrefs.resolvedKeyFontWeight()
         if (splitLabel) Text(composingSplitLabel, color = colors.foreground,
-            fontSize = if (composingSplitLabel.length > 1) 14.sp else 20.sp, maxLines = 1,
+            fontSize = if (composingSplitLabel.length > 1) 14.sp else 20.sp, fontWeight = keyTextWeight, maxLines = 1,
             modifier = Modifier.testTag("shift-key-split"))
         else if (tapLabel != null) {
             // 长音键：中间是 ー，右上角小箭头表示长按是 Shift（实心、带横线同普通 Shift 键）。
-            Text(tapLabel, color = colors.foreground, fontSize = 20.sp, maxLines = 1,
+            Text(tapLabel, color = colors.foreground, fontSize = 20.sp, fontWeight = keyTextWeight, maxLines = 1,
                 modifier = Modifier.testTag("shift-key-tap"))
             Icon(
-                imageVector = ShiftKeyIcons.forMode(shiftMode),
+                imageVector = ShiftKeyIcons.forMode(shiftMode, keyWeight),
                 contentDescription = ShiftKeyIcons.description(shiftMode),
                 tint = colors.foreground.copy(alpha = 0.7f),
                 modifier = Modifier.align(Alignment.TopEnd).padding(top = 4.dp, end = 5.dp).size(12.dp)
             )
         }
         else Icon(
-            imageVector = ShiftKeyIcons.forMode(shiftMode),
+            imageVector = ShiftKeyIcons.forMode(shiftMode, keyWeight),
             contentDescription = ShiftKeyIcons.description(shiftMode),
             tint = colors.foreground,
             modifier = Modifier.size(22.dp)

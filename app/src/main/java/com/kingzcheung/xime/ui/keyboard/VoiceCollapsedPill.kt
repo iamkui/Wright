@@ -240,7 +240,7 @@ private fun VoicePillBackspace(color: Color, onDelete: () -> Unit, onPress: () -
     ) {
         Box(Modifier.size(36.dp).clip(CircleShape).background(color.copy(alpha = if (pressed) .14f else 0f)),
             contentAlignment = Alignment.Center) {
-            Icon(Icons.AutoMirrored.Outlined.Backspace, null, tint = color, modifier = Modifier.size(20.dp))
+            Icon(KeyboardActionIcons.backspace(LocalKeyboardInputPreferences.current.keyFontWeight), null, tint = color, modifier = Modifier.size(20.dp))
         }
     }
 }

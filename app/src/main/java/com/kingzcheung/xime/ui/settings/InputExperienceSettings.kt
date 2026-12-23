@@ -447,12 +447,36 @@ internal fun InputExperienceSettings(
             divider()
             Column(Modifier.settingsSearchAnchor("键面字体粗细", bleed = 16.dp, bleedVertical = 6.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("键面字体粗细", style = MaterialTheme.typography.titleSmall)
-                Text(
-                    "Q  WE  123  自然码",
-                    fontSize = (16f * settings.keyTextScale).sp,
-                    fontWeight = settings.resolvedKeyFontWeight(),
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Text(
+                        "Q  WE  123  自然码",
+                        fontSize = (16f * settings.keyTextScale).sp,
+                        fontWeight = settings.resolvedKeyFontWeight(),
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Icon(
+                        imageVector = com.kingzcheung.xime.ui.keyboard.ShiftKeyIcons.forMode(
+                            com.kingzcheung.xime.viewmodel.ShiftMode.OFF, settings.keyFontWeight),
+                        contentDescription = "上档键预览",
+                        tint = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.size(20.dp),
+                    )
+                    Icon(
+                        imageVector = com.kingzcheung.xime.ui.keyboard.KeyboardActionIcons.backspace(settings.keyFontWeight),
+                        contentDescription = "删除键预览",
+                        tint = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.size(20.dp),
+                    )
+                    Icon(
+                        imageVector = com.kingzcheung.xime.ui.keyboard.KeyboardActionIcons.keyboardReturn(settings.keyFontWeight),
+                        contentDescription = "回车键预览",
+                        tint = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
                 val weights = listOf(200 to "超细", 300 to "细体", 400 to "标准", 500 to "偏粗")
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     weights.forEach { (w, label) ->

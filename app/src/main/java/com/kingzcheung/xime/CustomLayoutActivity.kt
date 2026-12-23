@@ -499,10 +499,14 @@ private fun CustomLayoutGrid(layout: CustomKeyboardLayout, selected: String?, en
                                             target = bounds.entries.firstOrNull { it.key != letter && it.key in layout.rows.flatten() && it.value.contains(pointer) }?.key })
                                 }) {
                             Box(contentAlignment = Alignment.Center) {
-                                if (side) Icon(
-                                    if (letter == CustomKeyboardLayout.SHIFT) ShiftKeyIcons.Off else Icons.AutoMirrored.Outlined.Backspace,
-                                    contentDescription = null, modifier = Modifier.padding(3.dp).size(20.dp), tint = keyForeground)
-                                else LayoutKeyLabel(layout, letter, placement.width, colors, accent, keyForeground)
+                                if (side) {
+                                    val w = rememberKeyboardInputPreferences().keyFontWeight
+                                    Icon(
+                                        if (letter == CustomKeyboardLayout.SHIFT) ShiftKeyIcons.forMode(com.kingzcheung.xime.viewmodel.ShiftMode.OFF, w)
+                                        else com.kingzcheung.xime.ui.keyboard.KeyboardActionIcons.backspace(w),
+                                        contentDescription = null, modifier = Modifier.padding(3.dp).size(20.dp), tint = keyForeground
+                                    )
+                                } else LayoutKeyLabel(layout, letter, placement.width, colors, accent, keyForeground)
                             }
                         }
                     }

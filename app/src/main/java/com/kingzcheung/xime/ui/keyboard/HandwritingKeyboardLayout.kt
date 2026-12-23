@@ -644,9 +644,10 @@ private fun HandwritingFunctionKey(action: String, onClick: () -> Unit, backgrou
     val enter = LocalEnterKeyColors.current.takeIf { action == "enter" }
     val keyBackground = enter?.background ?: background
     val keyForeground = enter?.foreground ?: foreground
+    val keyFontWeight = LocalKeyboardInputPreferences.current.keyFontWeight
     if (action == "delete") {
         SwipeableIconKeyButton(
-            icon = rememberVectorPainter(Icons.AutoMirrored.Outlined.Backspace),
+            icon = rememberVectorPainter(KeyboardActionIcons.backspace(keyFontWeight)),
             onClick = onClick, onLongClick = onClick, onSwipeUp = onClear,
             // 和其他键盘的删除键一样有撤回（11-05 别人的评论「手写时无法撤销」）：有笔迹撤最后一笔，刚清掉的放回。
             onSwipeDown = onUndo,
@@ -678,7 +679,7 @@ private fun HandwritingFunctionKey(action: String, onClick: () -> Unit, backgrou
         return
     }
     val icon = when (action) {
-        "enter" -> Icons.AutoMirrored.Outlined.KeyboardReturn
+        "enter" -> KeyboardActionIcons.keyboardReturn(keyFontWeight)
         "space" -> Icons.Outlined.SpaceBar
         "ime_switch" -> Icons.Outlined.Language
         "expand" -> Icons.Outlined.OpenInFull

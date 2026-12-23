@@ -457,7 +457,8 @@ fun KeyboardView(
     val splitRoundedBottom = rememberRoundedKeyboardBottom()
     SideEffect {
         splitKeyboardGap.updateExposed(!(candidatePageExpanded || overlayVisible))
-        splitKeyboardGap.updateFilled(inputPreferences.fillBlankAreas)
+        // 分体键盘中间区域始终铺满键盘背景色，不镂空透出后方页面内容。
+        splitKeyboardGap.updateFilled(true)
         splitKeyboardGap.updateFooterHeight(with(resizeControlDensity) { state.bottomRowDp.dp.roundToPx().toFloat() })
         splitKeyboardGap.updateCorners(splitCornerPx, state.isFloatingMode || splitRoundedTop,
             state.isFloatingMode || splitRoundedBottom)

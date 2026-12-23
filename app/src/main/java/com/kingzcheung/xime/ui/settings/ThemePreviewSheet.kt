@@ -370,6 +370,7 @@ internal fun ThemeKeyboardPreview(
                     }
 
                     // Row 3: Shift ZXCVBNM Backspace
+                    val previewKeyWeight = com.kingzcheung.xime.ui.keyboard.rememberKeyboardInputPreferences().keyFontWeight
                     Row(
                         modifier = Modifier
                             .weight(1f)
@@ -379,7 +380,7 @@ internal fun ThemeKeyboardPreview(
                     ) {
                         PreviewKey(
                             label = "",
-                            icon = rememberVectorPainter(com.kingzcheung.xime.ui.keyboard.ShiftKeyIcons.Off),
+                            icon = rememberVectorPainter(com.kingzcheung.xime.ui.keyboard.ShiftKeyIcons.forMode(com.kingzcheung.xime.viewmodel.ShiftMode.OFF, previewKeyWeight)),
                             color = specialKeyColor, textColor = specialTextColor, weight = 1.4f,
                             extraModifier = Modifier.padding(0.5.dp, 2.dp)
                         )
@@ -403,7 +404,7 @@ internal fun ThemeKeyboardPreview(
 
                         PreviewKey(
                             label = "",
-                            icon = rememberVectorPainter(Icons.AutoMirrored.Outlined.Backspace),
+                            icon = rememberVectorPainter(com.kingzcheung.xime.ui.keyboard.KeyboardActionIcons.backspace(previewKeyWeight)),
                             color = specialKeyColor, textColor = specialTextColor, weight = 1.4f,
                             extraModifier = Modifier.padding(0.5.dp, 2.dp)
                         )

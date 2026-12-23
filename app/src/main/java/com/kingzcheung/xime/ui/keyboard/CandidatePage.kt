@@ -552,7 +552,7 @@ private fun CandidatePageContent(
                         val deleteDrag = if (clearStrokes != null) ({ strokeFilterDeleteDrag(clearStrokes) }) else parentDeleteDrag
                         CompositionLocalProvider(LocalDeleteDrag provides deleteDrag) {
                         SwipeableIconKeyButton(
-                            icon = rememberVectorPainter(Icons.AutoMirrored.Outlined.Backspace),
+                            icon = rememberVectorPainter(KeyboardActionIcons.backspace(LocalKeyboardInputPreferences.current.keyFontWeight)),
                             onClick = { callbacks.onDelete?.invoke() },
                             onLongClick = callbacks.onDelete,
                             onPress = { callbacks.onKeyPressDown?.invoke("delete") },

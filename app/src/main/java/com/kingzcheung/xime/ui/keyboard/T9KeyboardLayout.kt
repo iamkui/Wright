@@ -944,7 +944,7 @@ private fun T9ActionColumn(
             if (composing || !ctrlTargets.ctrlBackspace()) onDelete()
         }
         SwipeableIconKeyButton(
-            icon = rememberVectorPainter(Icons.AutoMirrored.Outlined.Backspace),
+            icon = rememberVectorPainter(KeyboardActionIcons.backspace(LocalKeyboardInputPreferences.current.keyFontWeight)),
             onClick = ctrlDelete,
             onLongClick = ctrlDelete,
             backgroundColor = specialKeyBackgroundColor,
@@ -1107,7 +1107,7 @@ internal fun T9MergedEnterKey(
 ) {
     val enter = LocalEnterKeyColors.current
     SwipeableIconKeyButton(
-        icon = rememberVectorPainter(actionKeyIcon(text)),
+        icon = rememberVectorPainter(actionKeyIcon(text, LocalKeyboardInputPreferences.current.keyFontWeight)),
         onClick = onClick,
         onLongPressOnce = onLongClick,
         backgroundColor = enter?.background ?: backgroundColor,

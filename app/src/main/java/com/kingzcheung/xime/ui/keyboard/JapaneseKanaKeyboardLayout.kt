@@ -190,7 +190,7 @@ fun JapaneseKanaKeyboardLayout(
                 }
             }
             Column(Modifier.weight(1f).fillMaxHeight()) {
-                SwipeableIconKeyButton(icon = rememberVectorPainter(Icons.AutoMirrored.Outlined.Backspace),
+                SwipeableIconKeyButton(icon = rememberVectorPainter(KeyboardActionIcons.backspace(LocalKeyboardInputPreferences.current.keyFontWeight)),
                     onClick = { if (!ctrlTargets.ctrlBackspace()) onKeyPress("delete") },
                     onLongClick = { if (!ctrlTargets.ctrlBackspace()) onKeyPress("delete") }, distanceDelete = true,
                     // 清空、撤回同九键删除键（11-05「部分页面的删除键功能缺失」）。

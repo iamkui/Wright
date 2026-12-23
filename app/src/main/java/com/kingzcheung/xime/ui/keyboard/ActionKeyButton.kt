@@ -1,15 +1,9 @@
 package com.kingzcheung.xime.ui.keyboard
 
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.Backspace
-import androidx.compose.material.icons.automirrored.outlined.KeyboardReturn
-import androidx.compose.material.icons.automirrored.outlined.Send
-import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.NavigateNext
-import androidx.compose.material.icons.outlined.Search
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
@@ -36,7 +30,7 @@ fun ActionKeyButton(
     /** 长按做的事；为空时长按照旧算点一下。 */
     onLongClick: (() -> Unit)? = null,
 ) {
-    val icon = actionKeyIcon(text)
+    val icon = actionKeyIcon(text, LocalKeyboardInputPreferences.current.keyFontWeight)
     val enter = if (text == "删除") LocalFunctionKeyColors.current else LocalEnterKeyColors.current
     IconKeyButton(icon = rememberVectorPainter(icon), onClick = onClick,
         backgroundColor = enter?.background ?: backgroundColor, iconColor = enter?.foreground ?: textColor, modifier = modifier,
@@ -67,12 +61,6 @@ internal fun heldEnterText(base: String, ctrl: Boolean, shiftHeld: Boolean = fal
     else -> base
 }
 
-/** 回车键（和删除键）按输入框动作名取图标；主键盘、数字、符号和编辑面板共用。 */
-internal fun actionKeyIcon(text: String) = when (text) {
-    "删除" -> Icons.AutoMirrored.Outlined.Backspace
-    "搜索" -> Icons.Outlined.Search
-    "发送" -> Icons.AutoMirrored.Outlined.Send
-    "下一步", "下一个" -> Icons.Outlined.NavigateNext
-    "确定", "完成", "前往" -> Icons.Outlined.Check
-    else -> Icons.AutoMirrored.Outlined.KeyboardReturn
-}
+/** 回车键（和删除键）按输入框动作名取图标；主键盘、数字、符号和编辑面板共用，线宽随键面字重变化。 */
+internal fun actionKeyIcon(text: String, fontWeight: Int = DEFAULT_KEY_FONT_WEIGHT): ImageVector =
+    KeyboardActionIcons.forAction(text, fontWeight)

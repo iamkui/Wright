@@ -66,7 +66,7 @@ internal fun AuxCodePad(
     @Composable
     fun RowScope.DeleteKey() {
         SwipeableIconKeyButton(
-            icon = rememberVectorPainter(Icons.AutoMirrored.Outlined.Backspace),
+            icon = rememberVectorPainter(KeyboardActionIcons.backspace(prefs.keyFontWeight)),
             onClick = onDelete,
             onLongClick = onDelete,
             onPress = { onKeyPressDown?.invoke("delete") },

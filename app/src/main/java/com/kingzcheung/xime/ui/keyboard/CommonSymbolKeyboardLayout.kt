@@ -340,7 +340,7 @@ fun CommonSymbolKeyboardLayout(
                                 )
                             }
                             SwipeableIconKeyButton(
-                                icon = rememberVectorPainter(Icons.AutoMirrored.Outlined.Backspace),
+                                icon = rememberVectorPainter(KeyboardActionIcons.backspace(LocalKeyboardInputPreferences.current.keyFontWeight)),
                                 onClick = { onKeyPress("delete") },
                                 backgroundColor = specialKeyBackgroundColor,
                                 iconColor = specialKeyTextColor,
@@ -706,7 +706,7 @@ internal fun CommonSymbolLandscapeContent(
                         )
                     }
                     SwipeableIconKeyButton(
-                        icon = rememberVectorPainter(Icons.AutoMirrored.Outlined.Backspace),
+                        icon = rememberVectorPainter(KeyboardActionIcons.backspace(LocalKeyboardInputPreferences.current.keyFontWeight)),
                         onClick = { onKeyPress("delete") },
                         backgroundColor = specialKeyBackgroundColor,
                         iconColor = specialKeyTextColor,

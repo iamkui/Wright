@@ -711,6 +711,7 @@ fun CandidateBar(
             return@Column
         }
         if (state is CandidateBarState.Idle && useNumberRowBar) {
+            val numberRowOuterX = splitGap?.outerX?.takeIf { joining?.joined != true }
             TopBarNumberRow(
                 keys = numberRowKeys,
                 visuals = protectedVisuals,
@@ -718,6 +719,8 @@ fun CandidateBar(
                 iconButtonContainer = iconButtonContainer,
                 onInput = onNumberRowInput!!,
                 onMenuClick = { callbacks.onLogoClick?.invoke() },
+                splitGapX = splitGapX,
+                splitOuterX = numberRowOuterX,
             )
             return@Column
         }
@@ -1330,6 +1333,8 @@ private fun TopBarNumberRow(
     iconButtonContainer: Color,
     onInput: (String) -> Unit,
     onMenuClick: () -> Unit,
+    splitGapX: Pair<Float, Float>? = null,
+    splitOuterX: Pair<Float, Float>? = null,
 ) {
     val scale = LocalCandidateSizeFactor.current
     val swipeThresholdPx = with(LocalDensity.current) { 24.dp.toPx() }
@@ -1341,127 +1346,250 @@ private fun TopBarNumberRow(
     val liquidEdge = com.kingzcheung.xime.ui.theme.LiquidGlass.surfacesOn()
     val numberRowHalfGap = ((LocalKeyboardInputPreferences.current.keyGapHorizontalDp ?: 4f) / 2f).coerceIn(0f, 6f).dp
     val pressOverlayColor = if (visuals.isDarkTheme) Color.White.copy(alpha = 0.16f) else Color.Black.copy(alpha = 0.09f)
+
+    if (splitGapX != null) {
+        val splitAt = (keys.size + 1) / 2
+        val leftKeys = keys.take(splitAt)
+        val rightKeys = keys.drop(splitAt)
+        SplitGapRow(
+            gapWindowX = splitGapX,
+            modifier = Modifier.fillMaxWidth().height(44.dp).testTag("top-bar-number-row"),
+            outerWindowX = splitOuterX,
+            left = { _, _ ->
+                Row(modifier = Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+                    leftKeys.forEachIndexed { index, key ->
+                        NumberRowDigitKey(
+                            index = index,
+                            key = key,
+                            visuals = visuals,
+                            scale = scale,
+                            swipeThresholdPx = swipeThresholdPx,
+                            keyBg = keyBg,
+                            keyCorner = keyCorner,
+                            keyShape = keyShape,
+                            liquidEdge = liquidEdge,
+                            numberRowHalfGap = numberRowHalfGap,
+                            pressOverlayColor = pressOverlayColor,
+                            onInput = onInput,
+                            modifier = Modifier.weight(1f).fillMaxHeight(),
+                        )
+                    }
+                }
+            },
+            right = { _, _ ->
+                Row(modifier = Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+                    rightKeys.forEachIndexed { offset, key ->
+                        NumberRowDigitKey(
+                            index = splitAt + offset,
+                            key = key,
+                            visuals = visuals,
+                            scale = scale,
+                            swipeThresholdPx = swipeThresholdPx,
+                            keyBg = keyBg,
+                            keyCorner = keyCorner,
+                            keyShape = keyShape,
+                            liquidEdge = liquidEdge,
+                            numberRowHalfGap = numberRowHalfGap,
+                            pressOverlayColor = pressOverlayColor,
+                            onInput = onInput,
+                            modifier = Modifier.weight(1f).fillMaxHeight(),
+                        )
+                    }
+                    NumberRowMenuButton(
+                        iconTint = iconTint,
+                        scale = scale,
+                        keyBg = keyBg,
+                        keyCorner = keyCorner,
+                        keyShape = keyShape,
+                        liquidEdge = liquidEdge,
+                        numberRowHalfGap = numberRowHalfGap,
+                        pressOverlayColor = pressOverlayColor,
+                        onMenuClick = onMenuClick,
+                        modifier = Modifier.weight(1.35f).fillMaxHeight(),
+                    )
+                }
+            },
+        )
+        return
+    }
+
     Row(
         modifier = Modifier.fillMaxWidth().height(44.dp).testTag("top-bar-number-row"),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         keys.forEachIndexed { index, key ->
-            val shift = numberRowShiftSymbol(key)
-            val source = remember { MutableInteractionSource() }
-            val pressed by source.collectIsPressedAsState()
-            val pressAlpha by animateFloatAsState(
-                targetValue = if (pressed) 1f else 0f,
-                animationSpec = tween(if (pressed) 0 else 220),
-                label = "number-row-press-$index",
+            NumberRowDigitKey(
+                index = index,
+                key = key,
+                visuals = visuals,
+                scale = scale,
+                swipeThresholdPx = swipeThresholdPx,
+                keyBg = keyBg,
+                keyCorner = keyCorner,
+                keyShape = keyShape,
+                liquidEdge = liquidEdge,
+                numberRowHalfGap = numberRowHalfGap,
+                pressOverlayColor = pressOverlayColor,
+                onInput = onInput,
+                modifier = Modifier.weight(1f).fillMaxHeight(),
             )
-            val currentOnInput by rememberUpdatedState(onInput)
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxHeight()
-                    .testTag("number-row-key:$index")
-                    .semantics {
-                        role = Role.Button
-                        contentDescription = key
-                    }
-                    .pointerInput(key, shift, swipeThresholdPx) {
-                        awaitEachGesture {
-                            val down = awaitFirstDown(requireUnconsumed = false)
-                            val press = PressInteraction.Press(down.position)
-                            source.tryEmit(press)
-                            var totalDy = 0f
-                            var lastPos = down.position
-                            var cancelled = false
-                            while (true) {
-                                val event = awaitPointerEvent()
-                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                                lastPos = change.position
-                                if (!change.pressed) {
-                                    change.consume()
-                                    break
-                                }
-                                totalDy += change.position.y - change.previousPosition.y
-                                if (change.isConsumed) {
-                                    cancelled = true
-                                    break
-                                }
-                            }
-                            val isVerticalSwipe = shift != null && kotlin.math.abs(totalDy) >= swipeThresholdPx
-                            val outsideHorizontal = lastPos.x < 0f || lastPos.x > size.width
-                            val outsideTapBounds = outsideHorizontal || lastPos.y < -swipeThresholdPx || lastPos.y > size.height + swipeThresholdPx
-                            if (cancelled || (!isVerticalSwipe && outsideTapBounds)) {
-                                source.tryEmit(PressInteraction.Cancel(press))
-                            } else {
-                                source.tryEmit(PressInteraction.Release(press))
-                                val output = if (isVerticalSwipe) shift!! else key
-                                currentOnInput(output)
-                            }
-                        }
-                    },
-                contentAlignment = Alignment.Center,
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(34.dp)
-                        .padding(horizontal = numberRowHalfGap)
-                        .clip(keyShape)
-                        .background(keyBg)
-                        .background(pressOverlayColor.copy(alpha = pressOverlayColor.alpha * pressAlpha))
-                        .then(if (liquidEdge) Modifier.liquidGlassEdge(keyCorner) else Modifier),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = key,
-                        color = visuals.textColor,
-                        fontSize = (16f * scale).sp,
-                        fontWeight = LocalKeyboardInputPreferences.current.resolvedKeyFontWeight(),
-                        fontFamily = AppFonts.keyFontFamily,
-                        maxLines = 1,
-                        softWrap = false,
-                    )
-                }
-            }
         }
-        val menuSource = remember { MutableInteractionSource() }
-        val menuPressed by menuSource.collectIsPressedAsState()
-        val menuPressAlpha by animateFloatAsState(
-            targetValue = if (menuPressed) 1f else 0f,
-            animationSpec = tween(if (menuPressed) 0 else 220),
-            label = "number-row-menu-press",
+        NumberRowMenuButton(
+            iconTint = iconTint,
+            scale = scale,
+            keyBg = keyBg,
+            keyCorner = keyCorner,
+            keyShape = keyShape,
+            liquidEdge = liquidEdge,
+            numberRowHalfGap = numberRowHalfGap,
+            pressOverlayColor = pressOverlayColor,
+            onMenuClick = onMenuClick,
+            modifier = Modifier.weight(1.85f).fillMaxHeight(),
         )
+    }
+}
+
+@Composable
+private fun NumberRowDigitKey(
+    index: Int,
+    key: String,
+    visuals: CandidateBarVisuals,
+    scale: Float,
+    swipeThresholdPx: Float,
+    keyBg: Color,
+    keyCorner: androidx.compose.ui.unit.Dp,
+    keyShape: RoundedCornerShape,
+    liquidEdge: Boolean,
+    numberRowHalfGap: androidx.compose.ui.unit.Dp,
+    pressOverlayColor: Color,
+    onInput: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val shift = numberRowShiftSymbol(key)
+    val source = remember { MutableInteractionSource() }
+    val pressed by source.collectIsPressedAsState()
+    val pressAlpha by animateFloatAsState(
+        targetValue = if (pressed) 1f else 0f,
+        animationSpec = tween(if (pressed) 0 else 220),
+        label = "number-row-press-$index",
+    )
+    val currentOnInput by rememberUpdatedState(onInput)
+    Box(
+        modifier = modifier
+            .testTag("number-row-key:$index")
+            .semantics {
+                role = Role.Button
+                contentDescription = key
+            }
+            .pointerInput(key, shift, swipeThresholdPx) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    val press = PressInteraction.Press(down.position)
+                    source.tryEmit(press)
+                    var totalDy = 0f
+                    var lastPos = down.position
+                    var cancelled = false
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        lastPos = change.position
+                        if (!change.pressed) {
+                            change.consume()
+                            break
+                        }
+                        totalDy += change.position.y - change.previousPosition.y
+                        if (change.isConsumed) {
+                            cancelled = true
+                            break
+                        }
+                    }
+                    val isVerticalSwipe = shift != null && kotlin.math.abs(totalDy) >= swipeThresholdPx
+                    val outsideHorizontal = lastPos.x < 0f || lastPos.x > size.width
+                    val outsideTapBounds = outsideHorizontal || lastPos.y < -swipeThresholdPx || lastPos.y > size.height + swipeThresholdPx
+                    if (cancelled || (!isVerticalSwipe && outsideTapBounds)) {
+                        source.tryEmit(PressInteraction.Cancel(press))
+                    } else {
+                        source.tryEmit(PressInteraction.Release(press))
+                        val output = if (isVerticalSwipe) shift!! else key
+                        currentOnInput(output)
+                    }
+                }
+            },
+        contentAlignment = Alignment.Center,
+    ) {
         Box(
             modifier = Modifier
-                .weight(1.85f)
-                .fillMaxHeight()
-                .testTag("number-row-menu")
-                .clickable(
-                    interactionSource = menuSource,
-                    indication = null,
-                    role = Role.Button,
-                    onClickLabel = "展开菜单",
-                    onClick = onMenuClick,
-                ),
+                .fillMaxWidth()
+                .height(34.dp)
+                .padding(horizontal = numberRowHalfGap)
+                .clip(keyShape)
+                .background(keyBg)
+                .background(pressOverlayColor.copy(alpha = pressOverlayColor.alpha * pressAlpha))
+                .then(if (liquidEdge) Modifier.liquidGlassEdge(keyCorner) else Modifier),
             contentAlignment = Alignment.Center,
         ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(34.dp)
-                    .padding(horizontal = numberRowHalfGap)
-                    .clip(keyShape)
-                    .background(keyBg)
-                    .background(pressOverlayColor.copy(alpha = pressOverlayColor.alpha * menuPressAlpha))
-                    .then(if (liquidEdge) Modifier.liquidGlassEdge(keyCorner) else Modifier),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.Home,
-                    contentDescription = "展开菜单",
-                    tint = iconTint,
-                    modifier = Modifier.size(20.dp * scale),
-                )
-            }
+            Text(
+                text = key,
+                color = visuals.textColor,
+                fontSize = (16f * scale).sp,
+                fontWeight = LocalKeyboardInputPreferences.current.resolvedKeyFontWeight(),
+                fontFamily = AppFonts.keyFontFamily,
+                maxLines = 1,
+                softWrap = false,
+            )
+        }
+    }
+}
+
+@Composable
+private fun NumberRowMenuButton(
+    iconTint: Color,
+    scale: Float,
+    keyBg: Color,
+    keyCorner: androidx.compose.ui.unit.Dp,
+    keyShape: RoundedCornerShape,
+    liquidEdge: Boolean,
+    numberRowHalfGap: androidx.compose.ui.unit.Dp,
+    pressOverlayColor: Color,
+    onMenuClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val menuSource = remember { MutableInteractionSource() }
+    val menuPressed by menuSource.collectIsPressedAsState()
+    val menuPressAlpha by animateFloatAsState(
+        targetValue = if (menuPressed) 1f else 0f,
+        animationSpec = tween(if (menuPressed) 0 else 220),
+        label = "number-row-menu-press",
+    )
+    Box(
+        modifier = modifier
+            .testTag("number-row-menu")
+            .clickable(
+                interactionSource = menuSource,
+                indication = null,
+                role = Role.Button,
+                onClickLabel = "展开菜单",
+                onClick = onMenuClick,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(34.dp)
+                .padding(horizontal = numberRowHalfGap)
+                .clip(keyShape)
+                .background(keyBg)
+                .background(pressOverlayColor.copy(alpha = pressOverlayColor.alpha * menuPressAlpha))
+                .then(if (liquidEdge) Modifier.liquidGlassEdge(keyCorner) else Modifier),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.Home,
+                contentDescription = "展开菜单",
+                tint = iconTint,
+                modifier = Modifier.size(20.dp * scale),
+            )
         }
     }
 }

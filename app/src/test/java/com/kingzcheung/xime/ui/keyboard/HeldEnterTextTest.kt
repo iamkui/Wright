@@ -1,8 +1,5 @@
 package com.kingzcheung.xime.ui.keyboard
 
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardReturn
-import androidx.compose.material.icons.automirrored.filled.Send
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -13,7 +10,7 @@ class HeldEnterTextTest {
         assertEquals("发送", heldEnterText("搜索", ctrl = true))
         assertEquals("发送", heldEnterText("回车", ctrl = true, shiftHeld = true))
         assertEquals("换行", heldEnterText("搜索", ctrl = false, shiftHeld = true))
-        assertEquals(Icons.AutoMirrored.Filled.Send, actionKeyIcon(heldEnterText("完成", ctrl = true)))
-        assertEquals(Icons.AutoMirrored.Filled.KeyboardReturn, actionKeyIcon(heldEnterText("搜索", ctrl = false, shiftHeld = true)))
+        assertEquals(KeyboardActionIcons.send(), actionKeyIcon(heldEnterText("完成", ctrl = true)))
+        assertEquals(KeyboardActionIcons.keyboardReturn(), actionKeyIcon(heldEnterText("搜索", ctrl = false, shiftHeld = true)))
     }
 }

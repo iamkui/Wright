@@ -147,8 +147,8 @@ fun EditKeyboardLayout(
                         "down" -> Icons.Outlined.KeyboardArrowDown to "向下"
                         "left" -> Icons.Outlined.KeyboardArrowLeft to "向左"
                         "right" -> Icons.Outlined.KeyboardArrowRight to "向右"
-                        "delete" -> Icons.AutoMirrored.Outlined.Backspace to "删除"
-                        "enter" -> actionKeyIcon(enterKeyText) to enterKeyText
+                        "delete" -> KeyboardActionIcons.backspace(LocalKeyboardInputPreferences.current.keyFontWeight) to "删除"
+                        "enter" -> actionKeyIcon(enterKeyText, LocalKeyboardInputPreferences.current.keyFontWeight) to enterKeyText
                         "select_all" -> Icons.Outlined.SelectAll to "全选"
                         else -> Icons.Outlined.TextFields to if (selecting) "取消选择" else "选择"
                     }

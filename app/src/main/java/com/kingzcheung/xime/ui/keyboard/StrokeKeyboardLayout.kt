@@ -619,7 +619,7 @@ private fun StrokeKeyboardContent(
             modifier = Modifier.fillMaxHeight().weight(NineGridFrame.ACTION).testTag("stroke-right-rail"),
         ) {
             SwipeableIconKeyButton(
-                icon = rememberVectorPainter(Icons.AutoMirrored.Outlined.Backspace),
+                icon = rememberVectorPainter(KeyboardActionIcons.backspace(LocalKeyboardInputPreferences.current.keyFontWeight)),
                 onClick = { onKeyPress("delete") },
                 onLongClick = { onKeyPress("delete") },
                 backgroundColor = specialKeyBackgroundColor,

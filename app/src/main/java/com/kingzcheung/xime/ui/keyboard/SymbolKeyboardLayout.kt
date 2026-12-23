@@ -418,7 +418,7 @@ internal fun PanelDeleteKey(
 ) {
     SwipeableIconKeyButton(
         icon = androidx.compose.ui.graphics.vector.rememberVectorPainter(
-            androidx.compose.material.icons.Icons.AutoMirrored.Outlined.Backspace),
+            KeyboardActionIcons.backspace(LocalKeyboardInputPreferences.current.keyFontWeight)),
         onClick = { onSelect("delete") },
         onLongClick = if (onDeleteWhole == null) ({ onSelect("delete") }) else null,
         onLongPressOnce = onDeleteWhole, distanceDelete = true, swipeText = "清空",

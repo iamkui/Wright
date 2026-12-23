@@ -534,7 +534,7 @@ internal fun Modifier.clipSplitGapColumn(
     topInsetPx: Float = 0f,
     origin: () -> Offset,
 ): Modifier =
-    if (gapWindowX == null) this else drawWithContent {
+    if (gapWindowX == null || gap?.filled == true) this else drawWithContent {
         val o = origin()
         val cutout = gap?.cutout(o.y + size.height)
         if (cutout != null) {
