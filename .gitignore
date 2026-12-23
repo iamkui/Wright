@@ -19,9 +19,7 @@ app/keystore.properties
 keystore-base64.txt
 PROGRESS.md
 DECISIONS.md
-# librime and its dependencies
-app/src/main/jni/librime/
-app/src/main/jni/snappy/
+# librime and its dependencies (librime & snappy are tracked as git submodules via .gitmodules)
 app/src/main/jni/boost*
 app/src/main/jni/onnxruntime/
 app/src/main/jniLibs/
