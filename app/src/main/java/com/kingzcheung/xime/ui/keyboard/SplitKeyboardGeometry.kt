@@ -333,22 +333,6 @@ internal class SplitKeyboardGap {
         return gapX()
     }
 
-    /** 指定行中缝的窗口坐标矩形（0..2 为字母行，3 为空格底排）。 */
-    fun rowBounds(row: Int): Rect? = if (!exposed) null else rows[row]
-
-    /** 字母区（row 0..2）中缝组成的纵向窗口矩形，供横屏分体中缝长按移光标使用。 */
-    fun upperGapBounds(): Rect? {
-        if (!exposed) return null
-        val upper = rows.entries.filter { it.key in 0..2 }.map { it.value }
-        if (upper.isEmpty()) return null
-        val left = upper.maxOf { it.left }
-        val right = upper.minOf { it.right }
-        if (right - left < 1f) return null
-        val top = upper.minOf { it.top }
-        val bottom = upper.maxOf { it.bottom }
-        return if (bottom > top) Rect(left, top, right, bottom) else null
-    }
-
     /**
      * 各行缝量到的公共左右边（窗口横坐标），不管中缝此刻挖不挖、填不填。调节界面打开时中缝算被盖住、
      * 开了「填满留空处」时中缝被填上，[hole] 都是 null，但两半的内侧边还在那里，调节框的两条竖线要落在它上面

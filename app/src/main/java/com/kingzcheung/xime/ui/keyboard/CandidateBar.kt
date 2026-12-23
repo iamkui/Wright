@@ -723,7 +723,7 @@ fun CandidateBar(
                 onMenuClick = { callbacks.onLogoClick?.invoke() },
                 splitGapX = splitGapX,
                 splitOuterX = numberRowOuterX,
-                landscapeFallbackActions = if (isLandscape && splitGapX == null) landscapeFallbackActions else emptyList(),
+                landscapeFallbackActions = if (isLandscape) landscapeFallbackActions else emptyList(),
             )
             return@Column
         }
@@ -1351,6 +1351,10 @@ private fun TopBarNumberRow(
     val numberRowHalfGap = ((LocalKeyboardInputPreferences.current.keyGapHorizontalDp ?: 4f) / 2f).coerceIn(0f, 6f).dp
     val pressOverlayColor = if (visuals.isDarkTheme) Color.White.copy(alpha = 0.16f) else Color.Black.copy(alpha = 0.09f)
 
+    val extraActions = landscapeFallbackActions.filterNot { it.item is com.kingzcheung.xime.keyboard.ToolbarButtonItem.Blank }
+    val leadingAction = extraActions.firstOrNull()
+    val trailingActions = if (extraActions.size > 1) extraActions.drop(1) else emptyList()
+
     if (splitGapX != null) {
         val splitAt = (keys.size + 1) / 2
         val leftKeys = keys.take(splitAt)
@@ -1361,6 +1365,20 @@ private fun TopBarNumberRow(
             outerWindowX = splitOuterX,
             left = { _, _ ->
                 Row(modifier = Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+                    if (leadingAction != null) {
+                        NumberRowFallbackActionButton(
+                            action = leadingAction,
+                            iconTint = iconTint,
+                            scale = scale,
+                            keyBg = keyBg,
+                            keyCorner = keyCorner,
+                            keyShape = keyShape,
+                            liquidEdge = liquidEdge,
+                            numberRowHalfGap = numberRowHalfGap,
+                            pressOverlayColor = pressOverlayColor,
+                            modifier = Modifier.weight(1.2f).fillMaxHeight(),
+                        )
+                    }
                     leftKeys.forEachIndexed { index, key ->
                         NumberRowDigitKey(
                             index = index,
@@ -1409,17 +1427,27 @@ private fun TopBarNumberRow(
                         numberRowHalfGap = numberRowHalfGap,
                         pressOverlayColor = pressOverlayColor,
                         onMenuClick = onMenuClick,
-                        modifier = Modifier.weight(1.35f).fillMaxHeight(),
+                        modifier = Modifier.weight(1.25f).fillMaxHeight(),
                     )
+                    trailingActions.forEach { action ->
+                        NumberRowFallbackActionButton(
+                            action = action,
+                            iconTint = iconTint,
+                            scale = scale,
+                            keyBg = keyBg,
+                            keyCorner = keyCorner,
+                            keyShape = keyShape,
+                            liquidEdge = liquidEdge,
+                            numberRowHalfGap = numberRowHalfGap,
+                            pressOverlayColor = pressOverlayColor,
+                            modifier = Modifier.weight(1.2f).fillMaxHeight(),
+                        )
+                    }
                 }
             },
         )
         return
     }
-
-    val extraActions = landscapeFallbackActions.filterNot { it.item is com.kingzcheung.xime.keyboard.ToolbarButtonItem.Blank }
-    val leadingAction = extraActions.firstOrNull()
-    val trailingActions = if (extraActions.size > 1) extraActions.drop(1) else emptyList()
 
     Row(
         modifier = Modifier.fillMaxWidth().height(44.dp).testTag("top-bar-number-row"),
