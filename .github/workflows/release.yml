@@ -55,6 +55,7 @@ jobs:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
+            .gradle/chinese-data
             app/src/main/jni/onnxruntime
             app/src/main/jniLibs
             app/build/speech-runtime
@@ -75,8 +76,9 @@ jobs:
           fi
 
           if [[ -n "$KEYSTORE_BASE64" && -n "$KEYSTORE_PASSWORD" && -n "$KEY_ALIAS" && -n "$KEY_PASSWORD" ]]; then
+            printf '%s' "$KEYSTORE_BASE64" | tr -d '\r\n ' | base64 -d > app/wright-release.jks
             {
-              printf 'keyBase64=%s\n' "$(printf '%s' "$KEYSTORE_BASE64" | tr -d '\r\n ')"
+              printf 'storeFile=wright-release.jks\n'
               printf 'storePassword=%s\n' "$KEYSTORE_PASSWORD"
               printf 'keyAlias=%s\n' "$KEY_ALIAS"
               printf 'keyPassword=%s\n' "$KEY_PASSWORD"
@@ -158,6 +160,6 @@ jobs:
           files: |
             ${{ steps.apk.outputs.path }}
 
-      - name: Clean up temporary keystore.properties
+      - name: Clean up temporary keystore files
         if: always()
-        run: rm -f app/keystore.properties app/build/release-keystore.jks
+        run: rm -f app/keystore.properties app/wright-release.jks app/build/release-keystore.jks

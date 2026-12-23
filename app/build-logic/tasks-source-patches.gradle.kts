@@ -2,7 +2,9 @@
 val applyCyimeSourcePatches by tasks.registering {
     val patches = listOf(
         "src/main/jni/librime" to "cyime-librime.patch",
+        "src/main/jni/librime-lua" to "cyime-librime-lua.patch",
         "src/main/jni/librime-lua-deps" to "cyime-lua-android.patch",
+        "src/main/jni/librime-octagram" to "cyime-librime-octagram.patch",
         "src/main/assets/rime" to "cyime-rime-schema.patch",
     )
     doLast {
