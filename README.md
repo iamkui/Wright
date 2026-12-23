@@ -1,4 +1,3 @@
-<<<<<<< HEAD
 <h1 align="center">Wright</h1>
 
 <p align="center">
@@ -65,6 +64,4 @@
 ## 开源协议
 
 本项目基于 [GNU General Public License v3.0](LICENSE) 发布。
-=======
-# Wright
->>>>>>> a28d312390d451ae24b51306ec5aaaa4aab465ac
+
