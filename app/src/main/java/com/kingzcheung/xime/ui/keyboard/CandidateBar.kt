@@ -1384,28 +1384,40 @@ private fun TopBarNumberRow(
         val splitAt = (keys.size + 1) / 2
         val leftKeys = keys.take(splitAt)
         val rightKeys = keys.drop(splitAt)
+        val menuWeight = if (extraActions.isNotEmpty()) 1.05f else 1.35f
+        val extraWeight = 1.05f
+        val rightTotalWeight = rightKeys.size.toFloat() + menuWeight + extraActions.size * extraWeight
         SplitGapRow(
             gapWindowX = splitGapX,
             modifier = Modifier.fillMaxWidth().height(44.dp).testTag("top-bar-number-row"),
             outerWindowX = splitOuterX,
-            left = { _, _ ->
-                Row(modifier = Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
-                    leftKeys.forEachIndexed { index, key ->
-                        NumberRowDigitKey(
-                            index = index,
-                            key = key,
-                            visuals = visuals,
-                            scale = scale,
-                            swipeThresholdPx = swipeThresholdPx,
-                            keyBg = keyBg,
-                            keyCorner = keyCorner,
-                            keyShape = keyShape,
-                            liquidEdge = liquidEdge,
-                            numberRowHalfGap = numberRowHalfGap,
-                            pressOverlayColor = pressOverlayColor,
-                            onInput = onInput,
-                            modifier = Modifier.weight(1f).fillMaxHeight(),
-                        )
+            left = { leftWidth, rightWidth ->
+                // 左侧 1..5 与右侧 6..0 保持一致的单键宽度，靠左对齐键盘左缘，避免左侧数字被拉宽显大。
+                val matchedLeftWidth = if (rightTotalWeight > 0f && rightWidth > 0.dp) {
+                    (rightWidth * (leftKeys.size / rightTotalWeight)).coerceAtMost(leftWidth)
+                } else leftWidth
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.CenterStart) {
+                    Row(
+                        modifier = Modifier.width(matchedLeftWidth).fillMaxHeight(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        leftKeys.forEachIndexed { index, key ->
+                            NumberRowDigitKey(
+                                index = index,
+                                key = key,
+                                visuals = visuals,
+                                scale = scale,
+                                swipeThresholdPx = swipeThresholdPx,
+                                keyBg = keyBg,
+                                keyCorner = keyCorner,
+                                keyShape = keyShape,
+                                liquidEdge = liquidEdge,
+                                numberRowHalfGap = numberRowHalfGap,
+                                pressOverlayColor = pressOverlayColor,
+                                onInput = onInput,
+                                modifier = Modifier.weight(1f).fillMaxHeight(),
+                            )
+                        }
                     }
                 }
             },
@@ -1438,7 +1450,7 @@ private fun TopBarNumberRow(
                         numberRowHalfGap = numberRowHalfGap,
                         pressOverlayColor = pressOverlayColor,
                         onMenuClick = onMenuClick,
-                        modifier = Modifier.weight(if (extraActions.isNotEmpty()) 1.15f else 1.35f).fillMaxHeight(),
+                        modifier = Modifier.weight(menuWeight).fillMaxHeight(),
                     )
                     extraActions.forEach { action ->
                         NumberRowFallbackActionButton(
@@ -1451,7 +1463,7 @@ private fun TopBarNumberRow(
                             liquidEdge = liquidEdge,
                             numberRowHalfGap = numberRowHalfGap,
                             pressOverlayColor = pressOverlayColor,
-                            modifier = Modifier.weight(1.15f).fillMaxHeight(),
+                            modifier = Modifier.weight(extraWeight).fillMaxHeight(),
                         )
                     }
                 }
