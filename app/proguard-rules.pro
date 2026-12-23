@@ -62,6 +62,7 @@
 -keepclassmembers,allowobfuscation,allowshrinking class com.kingzcheung.xime.ui.keyboard.KeyboardViewKt {
     *** KeyboardView*(...);
     *** KeyboardBottomRowHost*(...);
+    *** LandscapeSplitGapActionsHost*(...);
     *** KeyboardVoiceNoticeLayer*(...);
     *** KeyboardSchemePreparingLayer*(...);
     *** KeyboardDeployOverlay*(...);

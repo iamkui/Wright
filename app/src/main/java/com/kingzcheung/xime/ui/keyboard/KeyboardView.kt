@@ -1433,9 +1433,16 @@ fun KeyboardView(
         }
         // 无痕只在它自己的位置（工具栏或菜单）显示开启状态，不额外插入图标。
         val toolbarQuickActions = (if (inlineEditor.active) inlineEditor.toolbar else state.toolbarButtons).mapNotNull(::quickAction)
-        // 底部按钮栏开着却显示不出来（横屏、悬浮、高度不够）时，那几个按钮放进菜单「排列」前面；直接编辑时不放（底部那排原样保留）。
+        // 横屏固定键盘：分体时底部按钮放到中缝底排（方案二），非分体开数字行时兜底到数字行左右两端，均不再挤进菜单。
+        val landscapeInlineBottomPlaced = isLandscape && !state.isFloatingMode && !state.handwritingExpanded &&
+            state.bottomRowDp == 0 && state.bottomButtons.isNotEmpty() &&
+            (splitKeyboardGap.gapX() != null || numberRowShown(
+                inputPreferences.numberRow,
+                !state.isAsciiMode && state.inputProfile.layout.kind == com.kingzcheung.xime.settings.LayoutKind.ZHUYIN,
+            ))
+        // 底部按钮栏开着却显示不出来（悬浮、高度不够或横屏未开启分体且关闭数字行）时，那几个按钮放进菜单「排列」前面；直接编辑时不放。
         val menuQuickActions = (if (inlineEditor.active) inlineEditor.menu
-            else if (state.bottomRowDp > 0) state.menuButtons
+            else if (state.bottomRowDp > 0 || landscapeInlineBottomPlaced) state.menuButtons
             else QuickActionLayout.menuWithBottom(state.menuButtons, state.bottomButtons)).mapNotNull(::quickAction)
         val unusedQuickActions = if (inlineEditor.active) inlineEditor.unused.mapNotNull(::quickAction) else emptyList()
         val startInlineEditing: (() -> Unit)? = callbacks.onUpdateQuickActions?.takeIf { inlineEditingEnabled }?.let { {
@@ -2107,6 +2114,10 @@ fun KeyboardView(
                     callbacks.onKeyPressDown?.invoke(text)
                     (callbacks.onCommitText ?: { t -> callbacks.onKeyPress(t, false) })(text)
                 },
+                landscapeFallbackActions = if (isLandscape && !state.isFloatingMode && !state.handwritingExpanded &&
+                    state.bottomRowDp == 0 && state.bottomButtons.isNotEmpty()) {
+                    state.bottomButtons.mapNotNull(::quickAction)
+                } else emptyList(),
                 auxCodeShown = auxBarChipShown,
                 auxCodeOpen = cs.auxCodeOpen,
                 onAuxCode = {
@@ -3205,6 +3216,23 @@ fun KeyboardView(
                     }
                 }
             }
+            // 横屏分体「方案二」：中缝底排（与空格行齐平）放剪贴板+收起键盘，中缝中上部支持长按左右移动光标。
+            if (isLandscape && !state.isFloatingMode && !state.handwritingExpanded &&
+                state.bottomRowDp == 0 && !candidatePageExpanded && !overlayVisible &&
+                state.bottomButtons.isNotEmpty()) {
+                LandscapeSplitGapActionsHost(
+                    state = state,
+                    gap = splitKeyboardGap,
+                    bottomQuickActions = state.bottomButtons.mapNotNull(::quickAction),
+                    candidateTextColor = candidateTextColor,
+                    dividerColor = dividerColor,
+                    accentColor = accentColor,
+                    candidateSelectedTextColor = candidateSelectedTextColor,
+                    keyBgColor = keyBgColor,
+                    voiceAmplitudeState = voiceAmplitudeState,
+                    callbacks = callbacks,
+                )
+            }
             // 按住空格说话时键区右上角浮出的锁按钮（SpaceVoiceLock）：最上面一层，不接触摸、不占布局。
             SpaceVoiceLockLayer(spaceVoiceLock, accentColor, keyBgColor, Modifier.matchParentSize().zIndex(30f))
             }
@@ -4300,6 +4328,40 @@ private fun KeyboardBottomRowHost(
                 } else Modifier),
         )
     }
+}
+
+/**
+ * 横屏分体中缝功能区外壳（方案二）：独立成函数并在 proguard-rules.pro 钉住，避免 R8 内联进 KeyboardView 大 lambda。
+ */
+@Composable
+private fun LandscapeSplitGapActionsHost(
+    state: KeyboardUiState,
+    gap: SplitKeyboardGap,
+    bottomQuickActions: List<ToolbarAction>,
+    candidateTextColor: Color,
+    dividerColor: Color,
+    accentColor: Color,
+    candidateSelectedTextColor: Color,
+    keyBgColor: Color,
+    voiceAmplitudeState: State<Float>,
+    callbacks: KeyboardCallbacks,
+) {
+    LandscapeSplitGapActions(
+        gap = gap,
+        actions = bottomQuickActions,
+        visuals = CandidateBarVisuals(
+            backgroundColor = Color.Transparent,
+            textColor = candidateTextColor,
+            dividerColor = dividerColor,
+            accentColor = accentColor,
+            selectedTextColor = candidateSelectedTextColor,
+            isDarkTheme = state.isDarkTheme,
+            preeditBackgroundColor = keyBgColor,
+        ),
+        voiceAmplitude = voiceAmplitudeState.value,
+        voiceState = state.voiceRecognitionState,
+        onCursorMove = callbacks.onCursorMove,
+    )
 }
 
 /** 语音没起来时盖在键盘顶上的一行提示；原因是模型没下载或坏了时点它直接打开 设置 → 语音转文本（11-25 用户）。 */

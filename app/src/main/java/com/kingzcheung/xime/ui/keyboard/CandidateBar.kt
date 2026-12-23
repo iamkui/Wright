@@ -289,6 +289,8 @@ fun CandidateBar(
     /** 设置中开启数字行时，顶部栏空闲态显示 0-9 数字键与最右侧菜单键（共 11 个按钮）。 */
     numberRowKeys: List<String> = emptyList(),
     onNumberRowInput: ((String) -> Unit)? = null,
+    /** 横屏非分体模式下底部按钮（剪贴板/收起键盘）无底栏可放时，自动兜底到数字行左右两端。 */
+    landscapeFallbackActions: List<ToolbarAction> = emptyList(),
     /** 统一辅助码入口（12-08）：各布局打拼音时在候选栏右侧显示「辅」，不再占 26/14 键 Shift 或九键「符」。 */
     auxCodeShown: Boolean = false,
     auxCodeOpen: Boolean = false,
@@ -721,6 +723,7 @@ fun CandidateBar(
                 onMenuClick = { callbacks.onLogoClick?.invoke() },
                 splitGapX = splitGapX,
                 splitOuterX = numberRowOuterX,
+                landscapeFallbackActions = if (isLandscape && splitGapX == null) landscapeFallbackActions else emptyList(),
             )
             return@Column
         }
@@ -1335,6 +1338,7 @@ private fun TopBarNumberRow(
     onMenuClick: () -> Unit,
     splitGapX: Pair<Float, Float>? = null,
     splitOuterX: Pair<Float, Float>? = null,
+    landscapeFallbackActions: List<ToolbarAction> = emptyList(),
 ) {
     val scale = LocalCandidateSizeFactor.current
     val swipeThresholdPx = with(LocalDensity.current) { 24.dp.toPx() }
@@ -1413,10 +1417,28 @@ private fun TopBarNumberRow(
         return
     }
 
+    val extraActions = landscapeFallbackActions.filterNot { it.item is com.kingzcheung.xime.keyboard.ToolbarButtonItem.Blank }
+    val leadingAction = extraActions.firstOrNull()
+    val trailingActions = if (extraActions.size > 1) extraActions.drop(1) else emptyList()
+
     Row(
         modifier = Modifier.fillMaxWidth().height(44.dp).testTag("top-bar-number-row"),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        if (leadingAction != null) {
+            NumberRowFallbackActionButton(
+                action = leadingAction,
+                iconTint = iconTint,
+                scale = scale,
+                keyBg = keyBg,
+                keyCorner = keyCorner,
+                keyShape = keyShape,
+                liquidEdge = liquidEdge,
+                numberRowHalfGap = numberRowHalfGap,
+                pressOverlayColor = pressOverlayColor,
+                modifier = Modifier.weight(1.25f).fillMaxHeight(),
+            )
+        }
         keys.forEachIndexed { index, key ->
             NumberRowDigitKey(
                 index = index,
@@ -1444,8 +1466,75 @@ private fun TopBarNumberRow(
             numberRowHalfGap = numberRowHalfGap,
             pressOverlayColor = pressOverlayColor,
             onMenuClick = onMenuClick,
-            modifier = Modifier.weight(1.85f).fillMaxHeight(),
+            modifier = Modifier.weight(if (extraActions.isNotEmpty()) 1.35f else 1.85f).fillMaxHeight(),
         )
+        trailingActions.forEach { action ->
+            NumberRowFallbackActionButton(
+                action = action,
+                iconTint = iconTint,
+                scale = scale,
+                keyBg = keyBg,
+                keyCorner = keyCorner,
+                keyShape = keyShape,
+                liquidEdge = liquidEdge,
+                numberRowHalfGap = numberRowHalfGap,
+                pressOverlayColor = pressOverlayColor,
+                modifier = Modifier.weight(1.25f).fillMaxHeight(),
+            )
+        }
+    }
+}
+
+@Composable
+private fun NumberRowFallbackActionButton(
+    action: ToolbarAction,
+    iconTint: Color,
+    scale: Float,
+    keyBg: Color,
+    keyCorner: androidx.compose.ui.unit.Dp,
+    keyShape: RoundedCornerShape,
+    liquidEdge: Boolean,
+    numberRowHalfGap: androidx.compose.ui.unit.Dp,
+    pressOverlayColor: Color,
+    modifier: Modifier = Modifier,
+) {
+    val source = remember { MutableInteractionSource() }
+    val pressed by source.collectIsPressedAsState()
+    val pressAlpha by animateFloatAsState(
+        targetValue = if (pressed) 1f else 0f,
+        animationSpec = tween(if (pressed) 0 else 220),
+        label = "number-row-fallback-${action.item.id}",
+    )
+    Box(
+        modifier = modifier
+            .testTag("number-row-action:${action.item.id}")
+            .clickable(
+                interactionSource = source,
+                indication = null,
+                role = Role.Button,
+                onClickLabel = action.item.label,
+                onClick = action.onClick,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(34.dp)
+                .padding(horizontal = numberRowHalfGap)
+                .clip(keyShape)
+                .background(keyBg)
+                .background(pressOverlayColor.copy(alpha = pressOverlayColor.alpha * pressAlpha))
+                .then(if (liquidEdge) Modifier.liquidGlassEdge(keyCorner) else Modifier),
+            contentAlignment = Alignment.Center,
+        ) {
+            ToolbarButtonIcon(
+                item = action.item,
+                tint = iconTint,
+                active = action.active,
+                modifier = Modifier.size(20.dp * scale),
+            )
+        }
     }
 }
 
