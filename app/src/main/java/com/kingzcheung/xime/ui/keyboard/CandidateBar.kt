@@ -1014,10 +1014,37 @@ fun CandidateBar(
                             Icon(Icons.Outlined.Edit, contentDescription = "编辑排列", tint = protectedVisuals.textColor,
                                 modifier = Modifier.size(22.dp))
                         }
-                    } else if (callbacks.onHideKeyboard != null) {
-                        Spacer(modifier = Modifier.width(4.dp))
-                        HideKeyboardButton(callbacks.onHideKeyboard, iconButtonContainer, isVoiceSticky,
-                            protectedVisuals.textColor, toolbarSlot)
+                    } else {
+                        val toolbarIds = toolbarActions.mapTo(HashSet()) { it.item.id }
+                        val landscapeTrailing = if (isLandscape && page !is KeyboardPage.Overlay) {
+                            landscapeFallbackActions.filter {
+                                it.item !is com.kingzcheung.xime.keyboard.ToolbarButtonItem.Blank && it.item.id !in toolbarIds
+                            }
+                        } else emptyList()
+                        landscapeTrailing.forEach { action ->
+                            Spacer(modifier = Modifier.width(4.dp))
+                            KeyboardToolbarButton(
+                                onClick = action.onClick,
+                                background = iconButtonContainer,
+                                modifier = Modifier.testTag("toolbar-landscape-trailing:${action.item.id}"),
+                                slotWidth = toolbarSlot,
+                            ) {
+                                ToolbarButtonIcon(
+                                    item = action.item,
+                                    tint = if (action.active) protectedVisuals.accentColor else protectedVisuals.textColor,
+                                    active = action.active,
+                                    modifier = Modifier.size(22.dp * LocalCandidateSizeFactor.current),
+                                )
+                            }
+                        }
+                        val hasLandscapeHide = landscapeTrailing.any {
+                            it.item.id == com.kingzcheung.xime.keyboard.ToolbarButton.HIDE_KEYBOARD.id
+                        }
+                        if (!hasLandscapeHide && callbacks.onHideKeyboard != null) {
+                            Spacer(modifier = Modifier.width(4.dp))
+                            HideKeyboardButton(callbacks.onHideKeyboard, iconButtonContainer, isVoiceSticky,
+                                protectedVisuals.textColor, toolbarSlot)
+                        }
                     }
                 }
                 !candidatePageExpanded && displayAssociation.isNotEmpty() && callbacks.onClearAssociation != null && callbacks.onCancelInput == null -> {
@@ -1352,8 +1379,6 @@ private fun TopBarNumberRow(
     val pressOverlayColor = if (visuals.isDarkTheme) Color.White.copy(alpha = 0.16f) else Color.Black.copy(alpha = 0.09f)
 
     val extraActions = landscapeFallbackActions.filterNot { it.item is com.kingzcheung.xime.keyboard.ToolbarButtonItem.Blank }
-    val leadingAction = extraActions.firstOrNull()
-    val trailingActions = if (extraActions.size > 1) extraActions.drop(1) else emptyList()
 
     if (splitGapX != null) {
         val splitAt = (keys.size + 1) / 2
@@ -1365,20 +1390,6 @@ private fun TopBarNumberRow(
             outerWindowX = splitOuterX,
             left = { _, _ ->
                 Row(modifier = Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
-                    if (leadingAction != null) {
-                        NumberRowFallbackActionButton(
-                            action = leadingAction,
-                            iconTint = iconTint,
-                            scale = scale,
-                            keyBg = keyBg,
-                            keyCorner = keyCorner,
-                            keyShape = keyShape,
-                            liquidEdge = liquidEdge,
-                            numberRowHalfGap = numberRowHalfGap,
-                            pressOverlayColor = pressOverlayColor,
-                            modifier = Modifier.weight(1.2f).fillMaxHeight(),
-                        )
-                    }
                     leftKeys.forEachIndexed { index, key ->
                         NumberRowDigitKey(
                             index = index,
@@ -1427,9 +1438,9 @@ private fun TopBarNumberRow(
                         numberRowHalfGap = numberRowHalfGap,
                         pressOverlayColor = pressOverlayColor,
                         onMenuClick = onMenuClick,
-                        modifier = Modifier.weight(1.25f).fillMaxHeight(),
+                        modifier = Modifier.weight(if (extraActions.isNotEmpty()) 1.15f else 1.35f).fillMaxHeight(),
                     )
-                    trailingActions.forEach { action ->
+                    extraActions.forEach { action ->
                         NumberRowFallbackActionButton(
                             action = action,
                             iconTint = iconTint,
@@ -1440,7 +1451,7 @@ private fun TopBarNumberRow(
                             liquidEdge = liquidEdge,
                             numberRowHalfGap = numberRowHalfGap,
                             pressOverlayColor = pressOverlayColor,
-                            modifier = Modifier.weight(1.2f).fillMaxHeight(),
+                            modifier = Modifier.weight(1.15f).fillMaxHeight(),
                         )
                     }
                 }
@@ -1453,20 +1464,6 @@ private fun TopBarNumberRow(
         modifier = Modifier.fillMaxWidth().height(44.dp).testTag("top-bar-number-row"),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (leadingAction != null) {
-            NumberRowFallbackActionButton(
-                action = leadingAction,
-                iconTint = iconTint,
-                scale = scale,
-                keyBg = keyBg,
-                keyCorner = keyCorner,
-                keyShape = keyShape,
-                liquidEdge = liquidEdge,
-                numberRowHalfGap = numberRowHalfGap,
-                pressOverlayColor = pressOverlayColor,
-                modifier = Modifier.weight(1.25f).fillMaxHeight(),
-            )
-        }
         keys.forEachIndexed { index, key ->
             NumberRowDigitKey(
                 index = index,
@@ -1494,9 +1491,9 @@ private fun TopBarNumberRow(
             numberRowHalfGap = numberRowHalfGap,
             pressOverlayColor = pressOverlayColor,
             onMenuClick = onMenuClick,
-            modifier = Modifier.weight(if (extraActions.isNotEmpty()) 1.35f else 1.85f).fillMaxHeight(),
+            modifier = Modifier.weight(if (extraActions.isNotEmpty()) 1.2f else 1.85f).fillMaxHeight(),
         )
-        trailingActions.forEach { action ->
+        extraActions.forEach { action ->
             NumberRowFallbackActionButton(
                 action = action,
                 iconTint = iconTint,
@@ -1507,7 +1504,7 @@ private fun TopBarNumberRow(
                 liquidEdge = liquidEdge,
                 numberRowHalfGap = numberRowHalfGap,
                 pressOverlayColor = pressOverlayColor,
-                modifier = Modifier.weight(1.25f).fillMaxHeight(),
+                modifier = Modifier.weight(1.2f).fillMaxHeight(),
             )
         }
     }

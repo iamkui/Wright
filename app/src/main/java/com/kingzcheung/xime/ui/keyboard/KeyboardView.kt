@@ -1433,14 +1433,10 @@ fun KeyboardView(
         }
         // 无痕只在它自己的位置（工具栏或菜单）显示开启状态，不额外插入图标。
         val toolbarQuickActions = (if (inlineEditor.active) inlineEditor.toolbar else state.toolbarButtons).mapNotNull(::quickAction)
-        // 横屏固定键盘且开启数字行时，底部按钮放到数字行左右两端，不再重复挤进菜单。
+        // 横屏固定键盘：开数字行时底部按钮放在菜单键右侧，关数字行时放在工具栏最右侧，均不再重复挤进菜单。
         val landscapeInlineBottomPlaced = isLandscape && !state.isFloatingMode && !state.handwritingExpanded &&
-            state.bottomRowDp == 0 && state.bottomButtons.isNotEmpty() &&
-            numberRowShown(
-                inputPreferences.numberRow,
-                !state.isAsciiMode && state.inputProfile.layout.kind == com.kingzcheung.xime.settings.LayoutKind.ZHUYIN,
-            )
-        // 底部按钮栏开着却显示不出来（悬浮、高度不够或横屏未开启数字行）时，那几个按钮放进菜单「排列」前面；直接编辑时不放。
+            state.bottomRowDp == 0 && state.bottomButtons.isNotEmpty()
+        // 底部按钮栏开着却显示不出来（悬浮、高度不够）时，那几个按钮放进菜单「排列」前面；直接编辑时不放。
         val menuQuickActions = (if (inlineEditor.active) inlineEditor.menu
             else if (state.bottomRowDp > 0 || landscapeInlineBottomPlaced) state.menuButtons
             else QuickActionLayout.menuWithBottom(state.menuButtons, state.bottomButtons)).mapNotNull(::quickAction)
