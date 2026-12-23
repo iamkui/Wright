@@ -1,0 +1,322 @@
+package com.kingzcheung.xime.update
+
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+import androidx.core.content.FileProvider
+import androidx.core.net.toUri
+import com.kingzcheung.xime.BuildConfig
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import org.json.JSONObject
+import java.io.File
+import java.io.FileOutputStream
+import java.security.MessageDigest
+import java.util.concurrent.TimeUnit
+
+/**
+ * Wright 在线更新引擎（仅在「关于 → 检查更新」手动触发，不在打字服务中后台联网）。
+ * 更新源：GitHub Releases（iamkui/Wright）。
+ * 安全校验：HTTPS 下载 + SHA-256 完整性校验 + 安装包证书签名与当前已安装应用一致性校验。
+ */
+object WrightUpdater {
+    const val REPO = "iamkui/Wright"
+    const val REPO_URL = "https://github.com/$REPO"
+    const val RELEASES_URL = "$REPO_URL/releases"
+    private const val LATEST_RELEASE_API = "https://api.github.com/repos/$REPO/releases/latest"
+    private val SHA256_REGEX = Regex("""\b([a-fA-F0-9]{64})\b""")
+
+    private val client: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(30, TimeUnit.SECONDS)
+            .followRedirects(true)
+            .followSslRedirects(true)
+            .build()
+    }
+
+    data class ReleaseInfo(
+        val versionName: String,
+        val tagName: String,
+        val releaseNotes: String,
+        val htmlUrl: String,
+        val apkName: String,
+        val downloadUrl: String,
+        val sizeBytes: Long,
+        val expectedSha256: String?,
+    )
+
+    sealed class CheckResult {
+        data class UpdateAvailable(val release: ReleaseInfo) : CheckResult()
+        data class UpToDate(val latestVersion: String) : CheckResult()
+        data class Error(val message: String) : CheckResult()
+    }
+
+    sealed class DownloadResult {
+        data class Ready(val apkFile: File, val sha256: String) : DownloadResult()
+        data class Error(val message: String) : DownloadResult()
+    }
+
+    enum class InstallLaunchResult {
+        LAUNCHED,
+        NEEDS_PERMISSION,
+        FAILED,
+    }
+
+    /** 检查 GitHub Releases 最新版本。 */
+    suspend fun checkLatest(): CheckResult = withContext(Dispatchers.IO) {
+        try {
+            val request = Request.Builder()
+                .url(LATEST_RELEASE_API)
+                .header("Accept", "application/vnd.github+json")
+                .header("User-Agent", "Wright/${BuildConfig.VERSION_NAME}")
+                .build()
+            client.newCall(request).execute().use { response ->
+                if (response.code == 404) {
+                    return@withContext CheckResult.Error("仓库尚未发布任何 Release 版本")
+                }
+                if (response.code == 403) {
+                    return@withContext CheckResult.Error("GitHub 请求频率受限，请稍后重试或直接打开网页查看")
+                }
+                if (!response.isSuccessful) {
+                    return@withContext CheckResult.Error("检查更新失败（HTTP ${response.code}）")
+                }
+                val body = response.body.string()
+                val json = JSONObject(body)
+                val tagName = json.optString("tag_name").trim()
+                val remoteVersion = normalizeVersion(tagName)
+                if (remoteVersion.isEmpty()) {
+                    return@withContext CheckResult.Error("未解析到远端版本号")
+                }
+                if (compareVersions(remoteVersion, normalizeVersion(BuildConfig.VERSION_NAME)) <= 0) {
+                    return@withContext CheckResult.UpToDate(remoteVersion)
+                }
+
+                val htmlUrl = json.optString("html_url").ifBlank { RELEASES_URL }
+                val notes = json.optString("body").trim().ifBlank { "无更新说明" }
+                val assets = json.optJSONArray("assets")
+                val chosen = pickBestApkAsset(assets)
+                    ?: return@withContext CheckResult.Error("发现新版本 $remoteVersion，但未找到适配当前设备的 APK 附件")
+
+                val downloadUrl = chosen.optString("browser_download_url").trim()
+                if (!downloadUrl.startsWith("https://")) {
+                    return@withContext CheckResult.Error("下载链接不是安全的 HTTPS 地址")
+                }
+                val digest = chosen.optString("digest").trim()
+                val shaFromDigest = digest.removePrefix("sha256:").takeIf {
+                    digest.startsWith("sha256:", ignoreCase = true) && it.length == 64
+                }
+                val shaFromBody = SHA256_REGEX.find(notes)?.groupValues?.getOrNull(1)
+
+                CheckResult.UpdateAvailable(
+                    ReleaseInfo(
+                        versionName = remoteVersion,
+                        tagName = tagName,
+                        releaseNotes = notes,
+                        htmlUrl = htmlUrl,
+                        apkName = chosen.optString("name", "Wright-$remoteVersion.apk"),
+                        downloadUrl = downloadUrl,
+                        sizeBytes = chosen.optLong("size", -1L),
+                        expectedSha256 = shaFromDigest ?: shaFromBody,
+                    )
+                )
+            }
+        } catch (e: Exception) {
+            CheckResult.Error("网络请求失败：${e.localizedMessage ?: e.javaClass.simpleName}")
+        }
+    }
+
+    /** 流式下载 APK 到应用私有缓存目录，并完成 SHA-256 与签名证书双重校验。 */
+    suspend fun downloadAndVerify(
+        context: Context,
+        release: ReleaseInfo,
+        onProgress: (downloadedBytes: Long, totalBytes: Long) -> Unit,
+    ): DownloadResult = withContext(Dispatchers.IO) {
+        val dir = File(context.cacheDir, "updates").apply { mkdirs() }
+        // 清理旧缓存包，节省空间
+        dir.listFiles()?.forEach { runCatching { it.delete() } }
+
+        val safeName = release.apkName.replace(Regex("""[^a-zA-Z0-9._-]"""), "_")
+            .let { if (it.endsWith(".apk", ignoreCase = true)) it else "$it.apk" }
+        val partFile = File(dir, "$safeName.part")
+        val targetFile = File(dir, safeName)
+
+        try {
+            val request = Request.Builder()
+                .url(release.downloadUrl)
+                .header("User-Agent", "Wright/${BuildConfig.VERSION_NAME}")
+                .build()
+            client.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) {
+                    return@withContext DownloadResult.Error("下载失败（HTTP ${response.code}）")
+                }
+                val body = response.body
+                val total = body.contentLength().takeIf { it > 0L } ?: release.sizeBytes
+                val digest = MessageDigest.getInstance("SHA-256")
+                var downloaded = 0L
+                var lastReportMs = 0L
+
+                body.byteStream().use { input ->
+                    FileOutputStream(partFile).use { output ->
+                        val buffer = ByteArray(16 * 1024)
+                        while (true) {
+                            coroutineContext.ensureActive()
+                            val read = input.read(buffer)
+                            if (read < 0) break
+                            output.write(buffer, 0, read)
+                            digest.update(buffer, 0, read)
+                            downloaded += read
+                            val now = System.currentTimeMillis()
+                            if (now - lastReportMs >= 80L || (total > 0L && downloaded >= total)) {
+                                lastReportMs = now
+                                onProgress(downloaded, total)
+                            }
+                        }
+                        output.flush()
+                    }
+                }
+
+                val actualSha256 = digest.digest().joinToString("") { "%02x".format(it) }
+                val expected = release.expectedSha256
+                if (!expected.isNullOrBlank() && !actualSha256.equals(expected, ignoreCase = true)) {
+                    partFile.delete()
+                    return@withContext DownloadResult.Error("安装包 SHA-256 校验失败，文件可能已损坏或被篡改")
+                }
+
+                if (!partFile.renameTo(targetFile)) {
+                    partFile.copyTo(targetFile, overwrite = true)
+                    partFile.delete()
+                }
+
+                // 核验新 APK 与当前已安装应用的包名及签名证书一致
+                val verifyError = verifyPackageAndSignature(context, targetFile)
+                if (verifyError != null) {
+                    targetFile.delete()
+                    return@withContext DownloadResult.Error(verifyError)
+                }
+
+                DownloadResult.Ready(targetFile, actualSha256)
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            partFile.delete()
+            targetFile.delete()
+            throw e
+        } catch (e: Exception) {
+            partFile.delete()
+            targetFile.delete()
+            DownloadResult.Error("下载中断：${e.localizedMessage ?: e.javaClass.simpleName}")
+        }
+    }
+
+    /** 调起系统安装器安装已校验的 APK；缺少「安装未知应用」权限时引导授权。 */
+    fun launchInstall(context: Context, apkFile: File): InstallLaunchResult {
+        if (!apkFile.exists()) return InstallLaunchResult.FAILED
+        if (!context.packageManager.canRequestPackageInstalls()) {
+            val settingsIntent = Intent(
+                Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                "package:${context.packageName}".toUri(),
+            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            runCatching { context.startActivity(settingsIntent) }
+            return InstallLaunchResult.NEEDS_PERMISSION
+        }
+        return try {
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", apkFile)
+            val intent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, "application/vnd.android.package-archive")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(intent)
+            InstallLaunchResult.LAUNCHED
+        } catch (_: Exception) {
+            InstallLaunchResult.FAILED
+        }
+    }
+
+    private fun pickBestApkAsset(assets: org.json.JSONArray?): JSONObject? {
+        if (assets == null || assets.length() == 0) return null
+        val apks = buildList {
+            for (i in 0 until assets.length()) {
+                val obj = assets.optJSONObject(i) ?: continue
+                val name = obj.optString("name")
+                if (name.endsWith(".apk", ignoreCase = true)) add(obj)
+            }
+        }
+        if (apks.isEmpty()) return null
+        val abis = Build.SUPPORTED_ABIS.map { it.lowercase() }
+        for (abi in abis) {
+            apks.firstOrNull { it.optString("name").lowercase().contains(abi) }?.let { return it }
+        }
+        val knownAbis = listOf("arm64-v8a", "armeabi-v7a", "x86_64", "x86")
+        return apks.firstOrNull { asset ->
+            val lower = asset.optString("name").lowercase()
+            knownAbis.none { lower.contains(it) }
+        } ?: apks.first()
+    }
+
+    private fun verifyPackageAndSignature(context: Context, apkFile: File): String? {
+        val pm = context.packageManager
+        val archiveInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            pm.getPackageArchiveInfo(
+                apkFile.absolutePath,
+                PackageManager.PackageInfoFlags.of(PackageManager.GET_SIGNING_CERTIFICATES.toLong()),
+            )
+        } else {
+            @Suppress("DEPRECATION")
+            pm.getPackageArchiveInfo(apkFile.absolutePath, PackageManager.GET_SIGNING_CERTIFICATES)
+        } ?: return "无法解析安装包信息，文件可能不完整"
+
+        if (archiveInfo.packageName != context.packageName) {
+            return "安装包包名不匹配（${archiveInfo.packageName}），已阻止安装"
+        }
+
+        val installedInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            pm.getPackageInfo(
+                context.packageName,
+                PackageManager.PackageInfoFlags.of(PackageManager.GET_SIGNING_CERTIFICATES.toLong()),
+            )
+        } else {
+            @Suppress("DEPRECATION")
+            pm.getPackageInfo(context.packageName, PackageManager.GET_SIGNING_CERTIFICATES)
+        }
+
+        val installedSigners = signingCertDigests(installedInfo.signingInfo)
+        val archiveSigners = signingCertDigests(archiveInfo.signingInfo)
+        if (installedSigners.isEmpty() || archiveSigners.isEmpty() ||
+            installedSigners.intersect(archiveSigners).isEmpty()
+        ) {
+            return "新安装包签名证书与当前应用不一致，请先备份数据后手动卸载旧版再安装"
+        }
+        return null
+    }
+
+    private fun signingCertDigests(signingInfo: android.content.pm.SigningInfo?): Set<String> {
+        val signatures = signingInfo?.apkContentsSigners ?: return emptySet()
+        val md = MessageDigest.getInstance("SHA-256")
+        return signatures.map { sig ->
+            md.reset()
+            md.digest(sig.toByteArray()).joinToString("") { "%02x".format(it) }
+        }.toSet()
+    }
+
+    internal fun normalizeVersion(raw: String): String =
+        raw.trim().removePrefix("v").removePrefix("V").substringBefore("-").trim()
+
+    internal fun compareVersions(a: String, b: String): Int {
+        val pa = a.split(".").map { it.toIntOrNull() ?: 0 }
+        val pb = b.split(".").map { it.toIntOrNull() ?: 0 }
+        val n = maxOf(pa.size, pb.size)
+        for (i in 0 until n) {
+            val va = pa.getOrElse(i) { 0 }
+            val vb = pb.getOrElse(i) { 0 }
+            if (va != vb) return va.compareTo(vb)
+        }
+        return 0
+    }
+}
