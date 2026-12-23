@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="1024"
+    android:viewportHeight="1024">
+    <!-- 渐变区间对齐自适应图标可见 72/108 (170.67..853.33) 视口，还原原图米色纸底明暗过渡 -->
+    <path android:pathData="M0,0 L1024,0 L1024,1024 L0,1024 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="0"
+                android:startY="170.67"
+                android:endX="0"
+                android:endY="853.33">
+                <item android:offset="0" android:color="#FFF6F0E2" />
+                <item android:offset="0.55" android:color="#FFEFE6D2" />
+                <item android:offset="1" android:color="#FFDFD2B8" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <path android:pathData="M0,0 L1024,0 L1024,1024 L0,1024 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="radial"
+                android:centerX="512"
+                android:centerY="402.7"
+                android:gradientRadius="423.25">
+                <item android:offset="0" android:color="#8CFFFBF0" />
+                <item android:offset="0.6" android:color="#1FFFFBF0" />
+                <item android:offset="1" android:color="#00FFFBF0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <path
+        android:pathData="M0,0 L1024,0 L1024,1024 L0,1024 Z"
+        android:fillColor="#067A6647" />
+</vector>
