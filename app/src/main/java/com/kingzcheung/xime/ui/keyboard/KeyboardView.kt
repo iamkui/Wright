@@ -679,6 +679,8 @@ fun KeyboardView(
         // 调节键盘时底部留白在被拖动改高度，不当移光标区。
         val bottomLiftCursorOn = inputPreferences.bottomLiftCursor && !resizeActive && !state.isFloatingMode
 
+    val floatingFooterActions = remember { FloatingFooterActionsState() }
+
     FloatingKeyboardContainer(
         isFloatingMode = state.isFloatingMode,
         opacity = keyboardLayerOpacity,
@@ -705,6 +707,9 @@ fun KeyboardView(
         dockTarget = dockTarget,
         backgroundColor = keyboardBgColor,
         dragIndicatorColor = floatingDragIndicatorColor,
+        footerActions = floatingFooterActions,
+        footerActionTint = candidateTextColor,
+        footerActionAccent = accentColor,
         onDrag = { dx, dy -> callbacks.onFloatingKeyboardDrag?.invoke(dx, dy) },
         onDragEnd = { callbacks.onFloatingKeyboardDragEnd?.invoke() },
         onDock = { callbacks.onFloatingModeChange?.invoke(false) },
@@ -1436,9 +1441,17 @@ fun KeyboardView(
         // 横屏固定键盘：开数字行时底部按钮放在菜单键右侧，关数字行时放在工具栏最右侧，均不再重复挤进菜单。
         val landscapeInlineBottomPlaced = isLandscape && !state.isFloatingMode && !state.handwritingExpanded &&
             state.bottomRowDp == 0 && state.bottomButtons.isNotEmpty()
-        // 底部按钮栏开着却显示不出来（悬浮、高度不够）时，那几个按钮放进菜单「排列」前面；直接编辑时不放。
+        // 悬浮模式：底部按钮放在悬浮底部拖动条左右两侧，也不再重复挤进菜单。
+        val floatingFooterBottomPlaced = state.isFloatingMode && !state.handwritingExpanded &&
+            state.bottomRowDp == 0 && state.bottomButtons.isNotEmpty()
+        SideEffect {
+            floatingFooterActions.update(
+                if (floatingFooterBottomPlaced) state.bottomButtons.mapNotNull(::quickAction) else emptyList()
+            )
+        }
+        // 底部按钮栏开着却显示不出来（高度不够等情况）时，那几个按钮放进菜单「排列」前面；直接编辑时不放。
         val menuQuickActions = (if (inlineEditor.active) inlineEditor.menu
-            else if (state.bottomRowDp > 0 || landscapeInlineBottomPlaced) state.menuButtons
+            else if (state.bottomRowDp > 0 || landscapeInlineBottomPlaced || floatingFooterBottomPlaced) state.menuButtons
             else QuickActionLayout.menuWithBottom(state.menuButtons, state.bottomButtons)).mapNotNull(::quickAction)
         val unusedQuickActions = if (inlineEditor.active) inlineEditor.unused.mapNotNull(::quickAction) else emptyList()
         val startInlineEditing: (() -> Unit)? = callbacks.onUpdateQuickActions?.takeIf { inlineEditingEnabled }?.let { {

@@ -10,6 +10,8 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitTouchSlopOrCancellation
@@ -23,6 +25,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -99,6 +102,28 @@ internal val FixedKeyboardCardShape = RoundedCornerShape(
     topStart = FloatingKeyboardCardCorner, topEnd = FloatingKeyboardCardCorner,
 )
 /** 固定键盘顶部圆角关掉、底部圆角开着时，只有底部两角圆。 */
+/**
+ * 悬浮键盘底栏（拖动条左右两侧）按钮状态容器：
+ * 仅在按钮列表或高亮状态真正变化时通知 Compose 重组，点击直接路由到最新回调，避免每帧无谓重组。
+ */
+@androidx.compose.runtime.Stable
+internal class FloatingFooterActionsState {
+    var items by mutableStateOf<List<Pair<com.kingzcheung.xime.keyboard.ToolbarButtonItem, Boolean>>>(emptyList())
+        private set
+    private var actions: List<com.kingzcheung.xime.keyboard.ToolbarAction> = emptyList()
+
+    fun update(newActions: List<com.kingzcheung.xime.keyboard.ToolbarAction>) {
+        val filtered = newActions.filterNot { it.item is com.kingzcheung.xime.keyboard.ToolbarButtonItem.Blank }
+        actions = filtered
+        val snapshot = filtered.map { it.item to it.active }
+        if (items != snapshot) items = snapshot
+    }
+
+    fun click(index: Int) {
+        actions.getOrNull(index)?.onClick?.invoke()
+    }
+}
+
 private val FixedKeyboardBottomRoundedShape = RoundedCornerShape(
     bottomStart = FloatingKeyboardCardCorner, bottomEnd = FloatingKeyboardCardCorner,
 )
@@ -143,6 +168,10 @@ internal fun FloatingKeyboardContainer(
     backgroundColor: Color = Color.Transparent,
     /** 拖动条颜色；KeyboardView 按主题背景与文字色算好传入，未传时按调色板折中。 */
     dragIndicatorColor: Color? = null,
+    /** 悬浮模式底栏（拖动条左右）显示的快捷按钮，由 KeyboardView 同步。 */
+    footerActions: FloatingFooterActionsState? = null,
+    footerActionTint: Color? = null,
+    footerActionAccent: Color? = null,
     onDrag: (dx: Float, dy: Float) -> Unit,
     onDragEnd: () -> Unit,
     onDock: () -> Unit = {},
@@ -656,74 +685,148 @@ internal fun FloatingKeyboardContainer(
                 .height(footerDp.dp.coerceAtMost(cardTotalHeight))
                 .testTag("floating-footer-background")
                 .then(if (backgroundBleed.consumed) Modifier else Modifier.keyboardPanelBackground(backgroundColor)))
-            // 拖动区从最下一排的键帽下沿算起，小横条在这一段里居中；键帽下沿以下仍接按键触摸。
-            Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-                .height((dragAreaHeight + capInset.floatValue.dp).coerceAtMost(cardTotalHeight))
-                .testTag("floating-footer"), contentAlignment = Alignment.Center) {
-                if (!hideDragBar) FloatingFooterIndicator(geometryLocked, dragIndicatorColor, footerDp.toFloat(), lockNudge)
+
+            val footerItems = footerActions?.items.orEmpty()
+            val showFooterActions = !hideDragBar && footerItems.isNotEmpty()
+            val actionTint = footerActionTint ?: dragPalette?.candidateText ?: dragIndicatorColor
+            val actionAccent = footerActionAccent ?: highlightColor
+
+            val onFooterDragStart: () -> Unit = {
+                dockGesture.cancel()
+                dragX = safeOffsetX
+                dragY = safeOffsetY
+                dragStartX = safeOffsetX
+                dragStartY = safeOffsetY
+                isDragging = true
             }
-            if (!hideDragBar && previewRect == null) DragBar(
-                modifier = Modifier.align(Alignment.BottomCenter).height(dragAreaHeight),
-                geometryLocked = geometryLocked,
-                onHoldPhase = {
-                    holdPhase = it
-                    if (it == FloatingLockHoldPhase.Holding) suppressCornerHint = true
-                },
-                onToggle = { SettingsPreferences.setFloatingGeometryLocked(context, !lockedNow) },
-                onLockedDrag = lockNudge::trigger,
-                onDragStart = {
-                    dockGesture.cancel()
-                    dragX = safeOffsetX
-                    dragY = safeOffsetY
-                    dragStartX = safeOffsetX
-                    dragStartY = safeOffsetY
-                    isDragging = true
-                },
-                onDrag = drag@{ change, dragAmount ->
-                    change.consume()
-                    if (rotatedRect != null) {
-                        // 拖动量来自转过的卡片自身坐标，转回屏幕方向再移动。
-                        val radians = Math.toRadians(restingRotation.toDouble())
-                        val c = cos(radians).toFloat()
-                        val s = sin(radians).toFloat()
-                        val bounds = rotatedBounds(restingRotation)
-                        dragX = bounds.clampX(dragX + (dragAmount.x * c - dragAmount.y * s) / density.density)
-                        dragY = bounds.clampY(dragY - (dragAmount.x * s + dragAmount.y * c) / density.density)
-                        return@drag
-                    }
-                    val dxDp = with(density) { dragAmount.x.toDp().value }
-                    val dyDp = with(density) { dragAmount.y.toDp().value }
-                    val beforeY = dragY
-                    dragX = (dragX + dxDp).coerceIn(-horizontalTravel, horizontalTravel)
-                    dragY = (dragY - dyDp).coerceIn(minimumY, maxOffsetY)
-                    val nextEdge = floatingDockEdge(dragX.roundToInt().toFloat(), dragY.roundToInt().toFloat(),
-                        horizontalTravel, maxOffsetY, minOffsetY.toFloat())
-                    // 只把卡片已经顶在底边、手指还往下走的那部分交给贴底判定；卡片跟着往下挪的不算。
-                    dockGesture.move(dxDp, dyDp - (beforeY - dragY), nextEdge != null && destination != null)
-                },
-                onDragEnd = {
-                    // Dock exactly when the preview shows it docked; the old separate timer could end a
-                    // frame after the outline looked finished, and releasing then left the card floating.
-                    val restore = floatingDockOnRelease(dockGesture.progress, dockGesture.armed, destination != null)
-                    dockGesture.cancel()
-                    // 松手时把整段位移一次交给后台，按原规矩限位、取整、保存。
+            val onFooterDrag: (androidx.compose.ui.input.pointer.PointerInputChange, Offset) -> Unit = drag@{ change, dragAmount ->
+                change.consume()
+                if (rotatedRect != null) {
+                    // 拖动量来自转过的卡片自身坐标，转回屏幕方向再移动。
+                    val radians = Math.toRadians(restingRotation.toDouble())
+                    val c = cos(radians).toFloat()
+                    val s = sin(radians).toFloat()
+                    val bounds = rotatedBounds(restingRotation)
+                    dragX = bounds.clampX(dragX + (dragAmount.x * c - dragAmount.y * s) / density.density)
+                    dragY = bounds.clampY(dragY - (dragAmount.x * s + dragAmount.y * c) / density.density)
+                    return@drag
+                }
+                val dxDp = with(density) { dragAmount.x.toDp().value }
+                val dyDp = with(density) { dragAmount.y.toDp().value }
+                val beforeY = dragY
+                dragX = (dragX + dxDp).coerceIn(-horizontalTravel, horizontalTravel)
+                dragY = (dragY - dyDp).coerceIn(minimumY, maxOffsetY)
+                val nextEdge = floatingDockEdge(dragX.roundToInt().toFloat(), dragY.roundToInt().toFloat(),
+                    horizontalTravel, maxOffsetY, minOffsetY.toFloat())
+                // 只把卡片已经顶在底边、手指还往下走的那部分交给贴底判定；卡片跟着往下挪的不算。
+                dockGesture.move(dxDp, dyDp - (beforeY - dragY), nextEdge != null && destination != null)
+            }
+            val onFooterDragEnd: () -> Unit = {
+                // Dock exactly when the preview shows it docked; the old separate timer could end a
+                // frame after the outline looked finished, and releasing then left the card floating.
+                val restore = floatingDockOnRelease(dockGesture.progress, dockGesture.armed, destination != null)
+                dockGesture.cancel()
+                // 松手时把整段位移一次交给后台，按原规矩限位、取整、保存。
+                onDrag(dragX - dragStartX, dragY - dragStartY)
+                isDragging = false
+                onDragEnd()
+                // 变回固定时由模式切换亮框；留在悬浮就在松手处亮一下。
+                if (restore) onDock() else highlight.trigger()
+            }
+            val onFooterDragCancel: () -> Unit = {
+                dockGesture.cancel()
+                if (!lockedNow) {
                     onDrag(dragX - dragStartX, dragY - dragStartY)
-                    isDragging = false
                     onDragEnd()
-                    // 变回固定时由模式切换亮框；留在悬浮就在松手处亮一下。
-                    if (restore) onDock() else highlight.trigger()
-                },
-                onDragCancel = {
-                    dockGesture.cancel()
-                    if (!lockedNow) {
-                        onDrag(dragX - dragStartX, dragY - dragStartY)
-                        onDragEnd()
+                }
+                isDragging = false
+            }
+
+            if (showFooterActions) {
+                // 悬浮底栏三区：左侧按钮 · 中间拖动/锁定区 · 右侧按钮（默认：左剪贴板、中移动条、右收起键盘）。
+                val leftCount = (footerItems.size + 1) / 2
+                val rightCount = footerItems.size - leftCount
+                androidx.compose.foundation.layout.Row(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .height(dragAreaHeight)
+                        .padding(horizontal = 8.dp)
+                        .testTag("floating-footer"),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    for (index in 0 until leftCount) {
+                        val (item, active) = footerItems[index]
+                        FloatingFooterActionButton(
+                            item = item,
+                            active = active,
+                            tint = actionTint,
+                            accent = actionAccent,
+                            enabled = previewRect == null,
+                            onClick = { footerActions?.click(index) },
+                        )
                     }
-                    isDragging = false
-                },
-                // 点一下拖动条也亮出四角角标：亮着时拖角调大小、点角打开调节界面。
-                onTap = { if (onCornerResize != null && rotatedRect == null) highlight.trigger() },
-            )
+                    Box(
+                        modifier = Modifier.weight(1f).fillMaxHeight(),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        FloatingFooterIndicator(geometryLocked, dragIndicatorColor, footerDp.toFloat(), lockNudge)
+                        if (previewRect == null) DragBar(
+                            modifier = Modifier.fillMaxSize(),
+                            geometryLocked = geometryLocked,
+                            onHoldPhase = {
+                                holdPhase = it
+                                if (it == FloatingLockHoldPhase.Holding) suppressCornerHint = true
+                            },
+                            onToggle = { SettingsPreferences.setFloatingGeometryLocked(context, !lockedNow) },
+                            onLockedDrag = lockNudge::trigger,
+                            onDragStart = onFooterDragStart,
+                            onDrag = onFooterDrag,
+                            onDragEnd = onFooterDragEnd,
+                            onDragCancel = onFooterDragCancel,
+                            onTap = { if (onCornerResize != null && rotatedRect == null) highlight.trigger() },
+                        )
+                    }
+                    if (rightCount == 0) {
+                        Spacer(Modifier.width(44.dp))
+                    } else {
+                        for (index in leftCount until footerItems.size) {
+                            val (item, active) = footerItems[index]
+                            FloatingFooterActionButton(
+                                item = item,
+                                active = active,
+                                tint = actionTint,
+                                accent = actionAccent,
+                                enabled = previewRect == null,
+                                onClick = { footerActions?.click(index) },
+                            )
+                        }
+                    }
+                }
+            } else {
+                // 拖动区从最下一排的键帽下沿算起，小横条在这一段里居中；键帽下沿以下仍接按键触摸。
+                Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                    .height((dragAreaHeight + capInset.floatValue.dp).coerceAtMost(cardTotalHeight))
+                    .testTag("floating-footer"), contentAlignment = Alignment.Center) {
+                    if (!hideDragBar) FloatingFooterIndicator(geometryLocked, dragIndicatorColor, footerDp.toFloat(), lockNudge)
+                }
+                if (!hideDragBar && previewRect == null) DragBar(
+                    modifier = Modifier.align(Alignment.BottomCenter).height(dragAreaHeight),
+                    geometryLocked = geometryLocked,
+                    onHoldPhase = {
+                        holdPhase = it
+                        if (it == FloatingLockHoldPhase.Holding) suppressCornerHint = true
+                    },
+                    onToggle = { SettingsPreferences.setFloatingGeometryLocked(context, !lockedNow) },
+                    onLockedDrag = lockNudge::trigger,
+                    onDragStart = onFooterDragStart,
+                    onDrag = onFooterDrag,
+                    onDragEnd = onFooterDragEnd,
+                    onDragCancel = onFooterDragCancel,
+                    // 点一下拖动条也亮出四角角标：亮着时拖角调大小、点角打开调节界面。
+                    onTap = { if (onCornerResize != null && rotatedRect == null) highlight.trigger() },
+                )
+            }
         }
 
         // 四角角标把手：只在角标亮着（或正拖着角）时存在，转着的卡片不调大小。
@@ -937,6 +1040,56 @@ private fun UndockHandle(
 
 internal const val UNDOCK_HANDLE_WIDTH_DP = 96
 internal const val UNDOCK_HANDLE_HEIGHT_DP = 14
+
+@Composable
+private fun FloatingFooterActionButton(
+    item: com.kingzcheung.xime.keyboard.ToolbarButtonItem,
+    active: Boolean,
+    tint: Color,
+    accent: Color,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    val source = remember(item.id) { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val pressed by source.collectIsPressedAsState()
+    val pressAlpha by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (pressed) 1f else 0f,
+        animationSpec = androidx.compose.animation.core.tween(if (pressed) 0 else 200),
+        label = "floating-footer-action-${item.id}",
+    )
+    Box(
+        modifier = Modifier
+            .width(44.dp)
+            .fillMaxHeight()
+            .padding(vertical = 2.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .background(
+                when {
+                    active -> accent.copy(alpha = 0.20f)
+                    pressAlpha > 0f -> tint.copy(alpha = 0.14f * pressAlpha)
+                    else -> Color.Transparent
+                }
+            )
+            .then(
+                if (!enabled) Modifier else Modifier.clickable(
+                    interactionSource = source,
+                    indication = null,
+                    role = androidx.compose.ui.semantics.Role.Button,
+                    onClickLabel = item.label,
+                    onClick = onClick,
+                )
+            )
+            .testTag("floating-footer-action:${item.id}"),
+        contentAlignment = Alignment.Center,
+    ) {
+        ToolbarButtonIcon(
+            item = item,
+            tint = if (active) accent else tint,
+            active = active,
+            modifier = Modifier.size(21.dp),
+        )
+    }
+}
 
 @Composable
 private fun DragBar(
