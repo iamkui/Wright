@@ -24,12 +24,13 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Paint
-import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -89,58 +90,100 @@ internal fun Modifier.bottomLiftCursor(
     val drag by animateFloatAsState(
         targetValue = if (phase == BottomLiftPhase.CURSOR || phase == BottomLiftPhase.SELECT) 1f else 0f,
         animationSpec = tween(120), label = "bottom-lift-drag")
-    val layerPaint = remember { Paint() }
+    val trackPath = remember { Path() }
 
     val drawn = testTag("bottom-lift-cursor").onGloballyPositioned { originX = it.positionInRoot().x }.drawBehind {
-        val inset = 6.dp.toPx().coerceAtMost(size.width / 4)
-        val radius = CornerRadius(minOf(8.dp.toPx(), size.height / 2))
+        val visibleButtons = currentButtons?.invoke().orEmpty()
         val hint = bottomLiftHintAlpha(drag, select)
         val pillW = 28.dp.toPx(); val pillH = minOf(3.dp.toPx(), size.height / 3)
-        val centerX = bottomLiftHintCenter(size.width, pillW + 6.dp.toPx(), originX, currentButtons?.invoke().orEmpty())
-        if (centerX != null) drawRoundRect(ink.copy(alpha = 0.24f * hint),
+        val centerX = bottomLiftHintCenter(size.width, pillW + 6.dp.toPx(), originX, visibleButtons)
+        if (centerX != null) drawRoundRect(ink.copy(alpha = 0.22f * hint),
             topLeft = Offset(centerX - pillW / 2, (size.height - pillH) / 2),
             size = Size(pillW, pillH), cornerRadius = CornerRadius(pillH / 2))
-        // 长按蓄力 / 选字 / 滑动渐变：在离屏层绘制后用顶部纵向羽化遮罩（0 -> 1 平滑过渡），
-        // 避免顶部边缘与上方键盘背景色之间出现生硬截断线。
+
+        // 反馈限定在中间空白区的圆角胶囊轨道内，避开左右图标和上下边缘，颜色克制通透，不产生脏灰阴影。
         if (charge > 0f || select > 0f || drag > 0f) {
-            drawIntoCanvas { canvas ->
-                canvas.saveLayer(Rect(Offset.Zero, size), layerPaint)
-                try {
-                    // 按住蓄力：主题色从手指处向两边铺开。
-                    if (charge > 0f) {
-                        val half = (size.width * charge).coerceAtLeast(1f)
-                        drawRect(Brush.horizontalGradient(
-                            listOf(Color.Transparent, accent.copy(alpha = 0.28f * charge), Color.Transparent),
-                            startX = touchX - half, endX = touchX + half))
-                    }
-                    // 选字：整条变主题色，高度随弹簧略鼓出再回来。
-                    if (select > 0f) {
-                        val h = (size.height * (0.55f + 0.45f * select)).coerceIn(0f, size.height)
-                        drawRoundRect(accent.copy(alpha = (0.22f * select).coerceIn(0f, 0.28f)),
-                            topLeft = Offset(inset, (size.height - h) / 2),
-                            size = Size(size.width - inset * 2, h), cornerRadius = radius)
-                    }
-                    // 滑动：手指下面跟着一团渐变（选字时是主题色）。
-                    if (drag > 0f) {
-                        val half = 72.dp.toPx()
-                        val color = if (phase == BottomLiftPhase.SELECT || select > 0.5f) accent else ink
-                        drawRect(Brush.horizontalGradient(
-                            listOf(Color.Transparent, color.copy(alpha = 0.18f * drag), Color.Transparent),
-                            startX = touchX - half, endX = touchX + half))
-                    }
-                    // 顶部平滑羽化：y=0 处完全透明，往下柔和过渡到不透明，与键盘背景无缝衔接。
-                    drawRect(
-                        brush = Brush.verticalGradient(
-                            0.00f to Color.Transparent,
-                            0.20f to Color.Black.copy(alpha = 0.22f),
-                            0.46f to Color.Black.copy(alpha = 0.72f),
-                            0.72f to Color.Black,
-                            1.00f to Color.Black,
-                        ),
-                        blendMode = BlendMode.DstIn,
+            val midX = size.width / 2f
+            val btnGap = 14.dp.toPx()
+            val edgeMargin = 20.dp.toPx().coerceAtMost(size.width / 5f)
+            val leftBound = visibleButtons
+                .map { it.right - originX }
+                .filter { it < midX }
+                .maxOrNull()?.let { it + btnGap } ?: edgeMargin
+            val rightBound = visibleButtons
+                .map { it.left - originX }
+                .filter { it > midX }
+                .minOrNull()?.let { it - btnGap } ?: (size.width - edgeMargin)
+            val trackLeft = leftBound.coerceIn(edgeMargin, midX)
+            val trackRight = rightBound.coerceIn(midX, size.width - edgeMargin)
+            val trackW = (trackRight - trackLeft).coerceAtLeast(0f)
+            val trackH = minOf(26.dp.toPx(), (size.height * 0.56f).coerceAtLeast(12.dp.toPx()))
+            if (trackW >= 32.dp.toPx()) {
+                val trackTop = (size.height - trackH) / 2f
+                val corner = CornerRadius(trackH / 2f, trackH / 2f)
+                trackPath.reset()
+                trackPath.addRoundRect(
+                    RoundRect(
+                        left = trackLeft,
+                        top = trackTop,
+                        right = trackRight,
+                        bottom = trackTop + trackH,
+                        cornerRadius = corner,
                     )
-                } finally {
-                    canvas.restore()
+                )
+                clipPath(trackPath) {
+                    val clampedTouchX = touchX.coerceIn(trackLeft, trackRight)
+                    // 蓄力：柔和浅色胶囊光晕从手指位置在轨道内向两侧平滑展开。
+                    if (charge > 0f && select < 0.99f) {
+                        val half = (trackW * 0.65f * charge).coerceAtLeast(18.dp.toPx())
+                        drawRect(
+                            brush = Brush.horizontalGradient(
+                                0.0f to Color.Transparent,
+                                0.5f to accent.copy(alpha = 0.13f * charge),
+                                1.0f to Color.Transparent,
+                                startX = clampedTouchX - half,
+                                endX = clampedTouchX + half,
+                            ),
+                            topLeft = Offset(trackLeft, trackTop),
+                            size = Size(trackW, trackH),
+                        )
+                    }
+                    // 选字态：中间胶囊轻柔高亮，带细描边区分普通滑动。
+                    if (select > 0f) {
+                        val popScale = (0.86f + 0.14f * select).coerceIn(0.86f, 1.0f)
+                        val h = trackH * popScale
+                        val top = (size.height - h) / 2f
+                        val c = CornerRadius(h / 2f, h / 2f)
+                        drawRoundRect(
+                            color = accent.copy(alpha = (0.14f * select).coerceIn(0f, 0.16f)),
+                            topLeft = Offset(trackLeft, top),
+                            size = Size(trackW, h),
+                            cornerRadius = c,
+                        )
+                        drawRoundRect(
+                            color = accent.copy(alpha = (0.24f * select).coerceIn(0f, 0.26f)),
+                            topLeft = Offset(trackLeft + 0.5.dp.toPx(), top + 0.5.dp.toPx()),
+                            size = Size((trackW - 1.dp.toPx()).coerceAtLeast(1f), (h - 1.dp.toPx()).coerceAtLeast(1f)),
+                            cornerRadius = c,
+                            style = Stroke(width = 1.dp.toPx()),
+                        )
+                    }
+                    // 滑动：手指下方柔和光斑随手指在轨道内平滑跟随。
+                    if (drag > 0f) {
+                        val half = minOf(56.dp.toPx(), trackW * 0.5f)
+                        val glowColor = if (phase == BottomLiftPhase.SELECT || select > 0.5f) accent else ink
+                        drawRect(
+                            brush = Brush.horizontalGradient(
+                                0.0f to Color.Transparent,
+                                0.5f to glowColor.copy(alpha = 0.11f * drag),
+                                1.0f to Color.Transparent,
+                                startX = clampedTouchX - half,
+                                endX = clampedTouchX + half,
+                            ),
+                            topLeft = Offset(trackLeft, trackTop),
+                            size = Size(trackW, trackH),
+                        )
+                    }
                 }
             }
         }
