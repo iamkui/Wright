@@ -93,8 +93,10 @@ jobs:
             echo "::warning::未配置正式签名 Secrets，本次手动构建将使用调试签名兜底（仅用于测试，不可用于正式覆盖升级）。"
           fi
 
-      - name: Resolve release version
+      - name: Resolve release version & notes
         id: ver
+        env:
+          INPUT_NOTES: ${{ inputs.release_notes }}
         run: |
           DEFAULT_VER="2.0.0"
           RESOLVED_TAG="${{ github.ref_name }}"
@@ -109,9 +111,26 @@ jobs:
           if [[ -z "$APP_VER" ]]; then
             APP_VER="$DEFAULT_VER"
           fi
+
+          NOTES_FILE="$RUNNER_TEMP/release_notes.txt"
+          : > "$NOTES_FILE"
+          if [[ -n "$INPUT_NOTES" ]]; then
+            printf '%s\n' "$INPUT_NOTES" > "$NOTES_FILE"
+          elif [[ "${{ github.ref_type }}" == "tag" ]]; then
+            TAG_OBJ_TYPE="$(git cat-file -t "refs/tags/${{ github.ref_name }}" 2>/dev/null || true)"
+            if [[ "$TAG_OBJ_TYPE" == "tag" ]]; then
+              git for-each-ref --format='%(contents)' "refs/tags/${{ github.ref_name }}" > "$NOTES_FILE"
+            fi
+          fi
+          if [[ -s "$NOTES_FILE" ]]; then
+            echo "has_notes=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_notes=false" >> "$GITHUB_OUTPUT"
+          fi
+          echo "notes_file=$NOTES_FILE" >> "$GITHUB_OUTPUT"
           echo "tag=$RESOLVED_TAG" >> "$GITHUB_OUTPUT"
           echo "version=$APP_VER" >> "$GITHUB_OUTPUT"
-          echo "Resolved release tag=$RESOLVED_TAG, versionName=$APP_VER"
+          echo "Resolved release tag=$RESOLVED_TAG, versionName=$APP_VER, has_notes=$([[ -s "$NOTES_FILE" ]] && echo true || echo false)"
 
       - name: Build arm64-v8a Release R8 APK
         run: |
@@ -162,8 +181,8 @@ jobs:
         with:
           tag_name: ${{ steps.apk.outputs.tag }}
           name: Wright ${{ steps.apk.outputs.tag }}
-          generate_release_notes: ${{ inputs.release_notes == '' }}
-          body: ${{ inputs.release_notes }}
+          generate_release_notes: ${{ steps.ver.outputs.has_notes != 'true' }}
+          body_path: ${{ steps.ver.outputs.has_notes == 'true' && steps.ver.outputs.notes_file || '' }}
           files: |
             ${{ steps.apk.outputs.path }}
 
