@@ -7,26 +7,27 @@ import java.io.File
 class DownloadMirrorsTest {
     private val hf = "https://huggingface.co/csukuangfj/m/resolve/abc/tokens.txt"
     private val github = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/a.tar.bz2"
+    private val githubProxy = "${DownloadMirrors.GITHUB_PROXY}$github"
     private val modelscope = "https://www.modelscope.cn/models/bikeand/asr/resolve/master/a.tar.bz2"
 
     @Test fun chinaPrefersDomesticMirrorsThenOriginals() {
         assertEquals(listOf("https://hf-mirror.com/csukuangfj/m/resolve/abc/tokens.txt", hf),
             DownloadMirrors.candidates(hf, emptyList(), preferDomestic = true))
-        assertEquals(listOf(modelscope, github), DownloadMirrors.candidates(github, listOf(modelscope), preferDomestic = true))
+        assertEquals(listOf(modelscope, githubProxy, github), DownloadMirrors.candidates(github, listOf(modelscope), preferDomestic = true))
     }
 
     @Test fun overseasKeepsOriginalFirstButStillFallsBackToDomestic() {
         assertEquals(listOf(hf, "https://hf-mirror.com/csukuangfj/m/resolve/abc/tokens.txt"),
             DownloadMirrors.candidates(hf, emptyList(), preferDomestic = false))
-        assertEquals(listOf(github, modelscope), DownloadMirrors.candidates(github, listOf(modelscope), preferDomestic = false))
+        assertEquals(listOf(github, modelscope, githubProxy), DownloadMirrors.candidates(github, listOf(modelscope), preferDomestic = false))
     }
 
     /** hf-mirror 大文件常被限速：同一个文件魔搭也有时，国内先走魔搭；海外仍先走原站。 */
     @Test fun chinaTriesModelScopeBeforeHfMirror() {
         val mirror = "https://hf-mirror.com/csukuangfj/m/resolve/abc/tokens.txt"
         val ms = "https://www.modelscope.cn/models/Cyletix/cyime-model/resolve/master/tokens.txt"
-        assertEquals(listOf(ms, mirror, hf, github), DownloadMirrors.candidates(hf, listOf(github, ms), preferDomestic = true))
-        assertEquals(listOf(hf, github, ms, mirror), DownloadMirrors.candidates(hf, listOf(github, ms), preferDomestic = false))
+        assertEquals(listOf(ms, mirror, githubProxy, hf, github), DownloadMirrors.candidates(hf, listOf(github, ms), preferDomestic = true))
+        assertEquals(listOf(hf, github, ms, mirror, githubProxy), DownloadMirrors.candidates(hf, listOf(github, ms), preferDomestic = false))
     }
 
     /** 语音模型两百多 MB，国内第一条必须是魔搭，不能只有 hf-mirror。 */
@@ -40,7 +41,7 @@ class DownloadMirrorsTest {
     }
 
     @Test fun blankAndDuplicateAddressesAreDropped() {
-        assertEquals(listOf(github), DownloadMirrors.candidates(github, listOf("", github), preferDomestic = true))
+        assertEquals(listOf(githubProxy, github), DownloadMirrors.candidates(github, listOf("", github), preferDomestic = true))
         assertTrue(DownloadMirrors.candidates("", emptyList(), preferDomestic = true).isEmpty())
     }
 

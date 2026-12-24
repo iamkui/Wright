@@ -9,6 +9,7 @@ import android.provider.Settings
 import androidx.core.content.FileProvider
 import androidx.core.net.toUri
 import com.kingzcheung.xime.BuildConfig
+import com.kingzcheung.xime.model.DownloadMirrors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
@@ -22,7 +23,7 @@ import java.util.concurrent.TimeUnit
 
 /**
  * Wright 在线更新引擎（仅在「关于 → 检查更新」手动触发，不在打字服务中后台联网）。
- * 更新源：GitHub Releases（iamkui/Wright）。
+ * 更新源：GitHub Releases（iamkui/Wright），并支持通过加速镜像（https://github.299993.xyz/）自动回退与加速下载。
  * 安全校验：HTTPS 下载 + SHA-256 完整性校验 + 安装包证书签名与当前已安装应用一致性校验。
  */
 object WrightUpdater {
@@ -30,7 +31,11 @@ object WrightUpdater {
     const val REPO_URL = "https://github.com/$REPO"
     const val RELEASES_URL = "$REPO_URL/releases"
     private const val LATEST_RELEASE_API = "https://api.github.com/repos/$REPO/releases/latest"
+    private const val MIRROR_LATEST_RELEASE_URL = "${DownloadMirrors.GITHUB_PROXY}$RELEASES_URL/latest"
     private val SHA256_REGEX = Regex("""\b([a-fA-F0-9]{64})\b""")
+    private val ASSET_HREF_REGEX = Regex("""href="(/[^"]+/releases/download/[^"]+\.apk)"""", RegexOption.IGNORE_CASE)
+    private val ASSET_DIGEST_REGEX = Regex("""sha256:([a-fA-F0-9]{64})""", RegexOption.IGNORE_CASE)
+    private val MARKDOWN_BODY_REGEX = Regex("""<div[^>]*class="[^"]*markdown-body[^"]*"[^>]*>([\s\S]*?)</div>""", RegexOption.IGNORE_CASE)
 
     private val client: OkHttpClient by lazy {
         OkHttpClient.Builder()
@@ -69,9 +74,15 @@ object WrightUpdater {
         FAILED,
     }
 
-    /** 检查 GitHub Releases 最新版本。 */
+    /** 检查 GitHub Releases 最新版本；若 api.github.com 不可达或限流，自动回退到加速镜像查询。 */
     suspend fun checkLatest(): CheckResult = withContext(Dispatchers.IO) {
-        try {
+        val apiResult = checkLatestViaApi()
+        if (apiResult !is CheckResult.Error) return@withContext apiResult
+        checkLatestViaMirror() ?: apiResult
+    }
+
+    private fun checkLatestViaApi(): CheckResult {
+        return try {
             val request = Request.Builder()
                 .url(LATEST_RELEASE_API)
                 .header("Accept", "application/vnd.github+json")
@@ -80,23 +91,23 @@ object WrightUpdater {
                 .build()
             client.newCall(request).execute().use { response ->
                 if (response.code == 404) {
-                    return@withContext CheckResult.Error("仓库尚未发布任何 Release 版本")
+                    return CheckResult.Error("仓库尚未发布任何 Release 版本")
                 }
                 if (response.code == 403) {
-                    return@withContext CheckResult.Error("GitHub 请求频率受限，请稍后重试或直接打开网页查看")
+                    return CheckResult.Error("GitHub 请求频率受限，请稍后重试或直接打开网页查看")
                 }
                 if (!response.isSuccessful) {
-                    return@withContext CheckResult.Error("检查更新失败（HTTP ${response.code}）")
+                    return CheckResult.Error("检查更新失败（HTTP ${response.code}）")
                 }
                 val body = response.body.string()
                 val json = JSONObject(body)
                 val tagName = json.optString("tag_name").trim()
                 val remoteVersion = normalizeVersion(tagName)
                 if (remoteVersion.isEmpty()) {
-                    return@withContext CheckResult.Error("未解析到远端版本号")
+                    return CheckResult.Error("未解析到远端版本号")
                 }
                 if (compareVersions(remoteVersion, normalizeVersion(BuildConfig.VERSION_NAME)) <= 0) {
-                    return@withContext CheckResult.UpToDate(remoteVersion)
+                    return CheckResult.UpToDate(remoteVersion)
                 }
 
                 val htmlUrl = json.optString("html_url").ifBlank { RELEASES_URL }
@@ -104,11 +115,11 @@ object WrightUpdater {
                 val displayNotes = formatReleaseNotes(rawBody)
                 val assets = json.optJSONArray("assets")
                 val chosen = pickBestApkAsset(assets)
-                    ?: return@withContext CheckResult.Error("发现新版本 $remoteVersion，但未找到适配当前设备的 APK 附件")
+                    ?: return CheckResult.Error("发现新版本 $remoteVersion，但未找到适配当前设备的 APK 附件")
 
                 val downloadUrl = chosen.optString("browser_download_url").trim()
                 if (!downloadUrl.startsWith("https://")) {
-                    return@withContext CheckResult.Error("下载链接不是安全的 HTTPS 地址")
+                    return CheckResult.Error("下载链接不是安全的 HTTPS 地址")
                 }
                 val digest = chosen.optString("digest").trim()
                 val shaFromDigest = digest.removePrefix("sha256:").takeIf {
@@ -134,7 +145,109 @@ object WrightUpdater {
         }
     }
 
-    /** 流式下载 APK 到应用私有缓存目录，并完成 SHA-256 与签名证书双重校验。 */
+    /** 通过加速镜像（https://github.299993.xyz/）获取最新 Release 信息与 APK 下载地址。 */
+    private fun checkLatestViaMirror(): CheckResult? {
+        return try {
+            val latestReq = Request.Builder()
+                .url(MIRROR_LATEST_RELEASE_URL)
+                .header("Accept", "application/json")
+                .header("Cache-Control", "no-cache")
+                .header("User-Agent", "Wright/${BuildConfig.VERSION_NAME}")
+                .build()
+            val tagName = client.newCall(latestReq).execute().use { resp ->
+                if (!resp.isSuccessful) return null
+                JSONObject(resp.body.string()).optString("tag_name").trim()
+            }
+            val remoteVersion = normalizeVersion(tagName)
+            if (remoteVersion.isEmpty()) return null
+            if (compareVersions(remoteVersion, normalizeVersion(BuildConfig.VERSION_NAME)) <= 0) {
+                return CheckResult.UpToDate(remoteVersion)
+            }
+
+            val assetsUrl = "${DownloadMirrors.GITHUB_PROXY}$RELEASES_URL/expanded_assets/$tagName"
+            val assetsHtml = client.newCall(
+                Request.Builder()
+                    .url(assetsUrl)
+                    .header("Cache-Control", "no-cache")
+                    .header("User-Agent", "Wright/${BuildConfig.VERSION_NAME}")
+                    .build()
+            ).execute().use { resp ->
+                if (!resp.isSuccessful) return null
+                resp.body.string()
+            }
+
+            val apkPaths = ASSET_HREF_REGEX.findAll(assetsHtml).map { it.groupValues[1] }.distinct().toList()
+            val chosenPath = pickBestApkPath(apkPaths) ?: return null
+            val apkName = chosenPath.substringAfterLast('/')
+            val downloadUrl = "https://github.com$chosenPath"
+
+            // 提取与该 APK 同区块的 sha256 digest（若有）
+            val apkIndex = assetsHtml.indexOf(chosenPath)
+            val digestSlice = if (apkIndex >= 0) {
+                assetsHtml.substring(apkIndex, minOf(assetsHtml.length, apkIndex + 2500))
+            } else ""
+            val expectedSha = ASSET_DIGEST_REGEX.find(digestSlice)?.groupValues?.getOrNull(1)
+
+            // 尝试读取 Release 页面中的更新说明（失败不影响下载）
+            val notes = runCatching {
+                val pageUrl = "${DownloadMirrors.GITHUB_PROXY}$RELEASES_URL/tag/$tagName"
+                client.newCall(
+                    Request.Builder()
+                        .url(pageUrl)
+                        .header("Cache-Control", "no-cache")
+                        .header("User-Agent", "Wright/${BuildConfig.VERSION_NAME}")
+                        .build()
+                ).execute().use { resp ->
+                    if (!resp.isSuccessful) "" else extractNotesFromHtml(resp.body.string())
+                }
+            }.getOrDefault("")
+
+            CheckResult.UpdateAvailable(
+                ReleaseInfo(
+                    versionName = remoteVersion,
+                    tagName = tagName,
+                    releaseNotes = formatReleaseNotes(notes),
+                    htmlUrl = "$RELEASES_URL/tag/$tagName",
+                    apkName = apkName,
+                    downloadUrl = downloadUrl,
+                    sizeBytes = -1L,
+                    expectedSha256 = expectedSha,
+                )
+            )
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun pickBestApkPath(paths: List<String>): String? {
+        if (paths.isEmpty()) return null
+        val abis = Build.SUPPORTED_ABIS.map { it.lowercase() }
+        for (abi in abis) {
+            paths.firstOrNull { it.lowercase().contains(abi) }?.let { return it }
+        }
+        val knownAbis = listOf("arm64-v8a", "armeabi-v7a", "x86_64", "x86")
+        return paths.firstOrNull { path ->
+            val lower = path.lowercase()
+            knownAbis.none { lower.contains(it) }
+        } ?: paths.first()
+    }
+
+    private fun extractNotesFromHtml(html: String): String {
+        val inner = MARKDOWN_BODY_REGEX.find(html)?.groupValues?.getOrNull(1) ?: return ""
+        return inner
+            .replace(Regex("""(?i)<br\s*/?>"""), "\n")
+            .replace(Regex("""(?i)</(p|li|div|h[1-6])>"""), "\n")
+            .replace(Regex("""(?i)<li[^>]*>"""), "• ")
+            .replace(Regex("""<[^>]+>"""), "")
+            .replace("&amp;", "&")
+            .replace("&lt;", "<")
+            .replace("&gt;", ">")
+            .replace("&quot;", "\"")
+            .replace("&#39;", "'")
+            .trim()
+    }
+
+    /** 流式下载 APK 到应用私有缓存目录（按地区自动优先走加速镜像并在失败时回退原站），完成 SHA-256 与签名证书双重校验。 */
     suspend fun downloadAndVerify(
         context: Context,
         release: ReleaseInfo,
@@ -149,72 +262,82 @@ object WrightUpdater {
         val partFile = File(dir, "$safeName.part")
         val targetFile = File(dir, safeName)
 
-        try {
-            val request = Request.Builder()
-                .url(release.downloadUrl)
-                .header("Cache-Control", "no-cache")
-                .header("User-Agent", "Wright/${BuildConfig.VERSION_NAME}")
-                .build()
-            client.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) {
-                    return@withContext DownloadResult.Error("下载失败（HTTP ${response.code}）")
-                }
-                val body = response.body
-                val total = body.contentLength().takeIf { it > 0L } ?: release.sizeBytes
-                val digest = MessageDigest.getInstance("SHA-256")
-                var downloaded = 0L
-                var lastReportMs = 0L
+        val candidateUrls = DownloadMirrors.candidates(context, release.downloadUrl)
+        var lastError = "下载失败"
 
-                body.byteStream().use { input ->
-                    FileOutputStream(partFile).use { output ->
-                        val buffer = ByteArray(16 * 1024)
-                        while (true) {
-                            coroutineContext.ensureActive()
-                            val read = input.read(buffer)
-                            if (read < 0) break
-                            output.write(buffer, 0, read)
-                            digest.update(buffer, 0, read)
-                            downloaded += read
-                            val now = System.currentTimeMillis()
-                            if (now - lastReportMs >= 80L || (total > 0L && downloaded >= total)) {
-                                lastReportMs = now
-                                onProgress(downloaded, total)
-                            }
-                        }
-                        output.flush()
+        for (url in candidateUrls) {
+            partFile.delete()
+            targetFile.delete()
+            try {
+                val request = Request.Builder()
+                    .url(url)
+                    .header("Cache-Control", "no-cache")
+                    .header("User-Agent", "Wright/${BuildConfig.VERSION_NAME}")
+                    .build()
+                client.newCall(request).execute().use { response ->
+                    if (!response.isSuccessful) {
+                        lastError = "下载失败（HTTP ${response.code}）"
+                        return@use
                     }
-                }
+                    val body = response.body
+                    val total = body.contentLength().takeIf { it > 0L } ?: release.sizeBytes
+                    val digest = MessageDigest.getInstance("SHA-256")
+                    var downloaded = 0L
+                    var lastReportMs = 0L
 
-                val actualSha256 = digest.digest().joinToString("") { "%02x".format(it) }
-                val expected = release.expectedSha256
-                if (!expected.isNullOrBlank() && !actualSha256.equals(expected, ignoreCase = true)) {
-                    partFile.delete()
-                    return@withContext DownloadResult.Error("安装包 SHA-256 校验失败，文件可能已损坏或被篡改")
-                }
+                    body.byteStream().use { input ->
+                        FileOutputStream(partFile).use { output ->
+                            val buffer = ByteArray(16 * 1024)
+                            while (true) {
+                                coroutineContext.ensureActive()
+                                val read = input.read(buffer)
+                                if (read < 0) break
+                                output.write(buffer, 0, read)
+                                digest.update(buffer, 0, read)
+                                downloaded += read
+                                val now = System.currentTimeMillis()
+                                if (now - lastReportMs >= 80L || (total > 0L && downloaded >= total)) {
+                                    lastReportMs = now
+                                    onProgress(downloaded, total)
+                                }
+                            }
+                            output.flush()
+                        }
+                    }
 
-                if (!partFile.renameTo(targetFile)) {
-                    partFile.copyTo(targetFile, overwrite = true)
-                    partFile.delete()
-                }
+                    val actualSha256 = digest.digest().joinToString("") { "%02x".format(it) }
+                    val expected = release.expectedSha256
+                    if (!expected.isNullOrBlank() && !actualSha256.equals(expected, ignoreCase = true)) {
+                        partFile.delete()
+                        lastError = "安装包 SHA-256 校验失败，文件可能已损坏或被篡改"
+                        return@use
+                    }
 
-                // 核验新 APK 与当前已安装应用的包名及签名证书一致
-                val verifyError = verifyPackageAndSignature(context, targetFile)
-                if (verifyError != null) {
-                    targetFile.delete()
-                    return@withContext DownloadResult.Error(verifyError)
-                }
+                    if (!partFile.renameTo(targetFile)) {
+                        partFile.copyTo(targetFile, overwrite = true)
+                        partFile.delete()
+                    }
 
-                DownloadResult.Ready(targetFile, actualSha256)
+                    // 核验新 APK 与当前已安装应用的包名及签名证书一致
+                    val verifyError = verifyPackageAndSignature(context, targetFile)
+                    if (verifyError != null) {
+                        targetFile.delete()
+                        return@withContext DownloadResult.Error(verifyError)
+                    }
+
+                    return@withContext DownloadResult.Ready(targetFile, actualSha256)
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                partFile.delete()
+                targetFile.delete()
+                throw e
+            } catch (e: Exception) {
+                partFile.delete()
+                targetFile.delete()
+                lastError = "下载中断：${e.localizedMessage ?: e.javaClass.simpleName}"
             }
-        } catch (e: kotlinx.coroutines.CancellationException) {
-            partFile.delete()
-            targetFile.delete()
-            throw e
-        } catch (e: Exception) {
-            partFile.delete()
-            targetFile.delete()
-            DownloadResult.Error("下载中断：${e.localizedMessage ?: e.javaClass.simpleName}")
         }
+        DownloadResult.Error(lastError)
     }
 
     /** 调起系统安装器安装已校验的 APK；缺少「安装未知应用」权限时引导授权。 */

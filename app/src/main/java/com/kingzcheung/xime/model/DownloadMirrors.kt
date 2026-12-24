@@ -26,12 +26,17 @@ object DownloadMirrors {
      */
     const val CYIME_MODELSCOPE = "https://www.modelscope.cn/models/Cyletix/cyime-model/resolve/master/"
 
+    /** GitHub 加速代理前缀（用于 GitHub Releases、Raw 文件与更新包加速下载）。 */
+    const val GITHUB_PROXY = "https://github.299993.xyz/"
+
     /** 国内可直连的主机。 */
-    private val domesticHosts = setOf("hf-mirror.com", "www.modelscope.cn", "modelscope.cn")
+    private val domesticHosts = setOf("hf-mirror.com", "www.modelscope.cn", "modelscope.cn", "github.299993.xyz")
 
     /** 已知内容相同的固定替换：原站前缀 → 国内镜像前缀。 */
     private val prefixMirrors = listOf(
         "https://huggingface.co/" to "https://hf-mirror.com/",
+        "https://github.com/" to "${GITHUB_PROXY}https://github.com/",
+        "https://raw.githubusercontent.com/" to "${GITHUB_PROXY}https://raw.githubusercontent.com/",
     )
 
     private val chinaTimeZones = setOf("Asia/Shanghai", "Asia/Chongqing", "Asia/Chungking",
