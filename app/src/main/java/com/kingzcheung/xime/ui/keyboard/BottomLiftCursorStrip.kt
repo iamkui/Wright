@@ -25,8 +25,11 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Paint
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -58,7 +61,6 @@ internal fun BottomLiftSpacer(heightDp: Int, cursorEnabled: Boolean, onCursorMov
 internal fun Modifier.bottomLiftCursor(
     onCursorMove: (Int) -> Unit,
     buttonsInRoot: (() -> List<Rect>)? = null,
-    longPressToMoveCursor: Boolean = false,
 ): Modifier {
     val currentButtons by rememberUpdatedState(buttonsInRoot)
     var originX by remember { mutableFloatStateOf(0f) }
@@ -71,15 +73,13 @@ internal fun Modifier.bottomLiftCursor(
     val palette = LocalKeyboardPalette.current
     val ink = palette?.text ?: MaterialTheme.colorScheme.onSurface
     val accent = palette?.accent ?: MaterialTheme.colorScheme.primary
-    val cursorHoldMs = maxOf(BOTTOM_LIFT_CURSOR_HOLD_MS, (prefs.cursorHoldSeconds * 1000f).toLong())
 
     var phase by remember { mutableStateOf(BottomLiftPhase.IDLE) }
     var touchX by remember { mutableFloatStateOf(0f) }
     // 按住时从手指处向两边慢慢铺开、越铺越快（先慢后快）；松手很快收回。
-    val chargeDurationMs = if (longPressToMoveCursor) cursorHoldMs.toInt() else BOTTOM_LIFT_SELECT_MS.toInt()
     val charge by animateFloatAsState(
         targetValue = if (phase == BottomLiftPhase.PRESSING || phase == BottomLiftPhase.SELECT) 1f else 0f,
-        animationSpec = if (phase == BottomLiftPhase.PRESSING) tween(chargeDurationMs, easing = FastOutLinearInEasing)
+        animationSpec = if (phase == BottomLiftPhase.PRESSING) tween(BOTTOM_LIFT_SELECT_MS.toInt(), easing = FastOutLinearInEasing)
             else tween(160), label = "bottom-lift-charge")
     // 进选字那一下弹一下（弹簧略过头再回来）。
     val select by animateFloatAsState(
@@ -89,41 +89,64 @@ internal fun Modifier.bottomLiftCursor(
     val drag by animateFloatAsState(
         targetValue = if (phase == BottomLiftPhase.CURSOR || phase == BottomLiftPhase.SELECT) 1f else 0f,
         animationSpec = tween(120), label = "bottom-lift-drag")
+    val layerPaint = remember { Paint() }
 
     val drawn = testTag("bottom-lift-cursor").onGloballyPositioned { originX = it.positionInRoot().x }.drawBehind {
         val inset = 6.dp.toPx().coerceAtMost(size.width / 4)
         val radius = CornerRadius(minOf(8.dp.toPx(), size.height / 2))
         val hint = bottomLiftHintAlpha(drag, select)
-        // 底栏中间长按移光标模式保持完全空白（不画提示短横）；旧的底部留白模式照旧画短横。
-        if (!longPressToMoveCursor) {
-            val pillW = 28.dp.toPx(); val pillH = minOf(3.dp.toPx(), size.height / 3)
-            val centerX = bottomLiftHintCenter(size.width, pillW + 6.dp.toPx(), originX, currentButtons?.invoke().orEmpty())
-            if (centerX != null) drawRoundRect(ink.copy(alpha = 0.24f * hint),
-                topLeft = Offset(centerX - pillW / 2, (size.height - pillH) / 2),
-                size = Size(pillW, pillH), cornerRadius = CornerRadius(pillH / 2))
-        }
-        // 按住蓄力：主题色从手指处向两边铺开。
-        if (charge > 0f) {
-            val half = (size.width * charge).coerceAtLeast(1f)
-            drawRect(Brush.horizontalGradient(listOf(Color.Transparent, accent.copy(alpha = 0.32f * charge), Color.Transparent),
-                startX = touchX - half, endX = touchX + half))
-        }
-        // 选字：整条变主题色，高度随弹簧略鼓出再回来。
-        if (select > 0f) {
-            val h = (size.height * (0.55f + 0.45f * select)).coerceIn(0f, size.height)
-            drawRoundRect(accent.copy(alpha = (0.24f * select).coerceIn(0f, 0.3f)), topLeft = Offset(inset, (size.height - h) / 2),
-                size = Size(size.width - inset * 2, h), cornerRadius = radius)
-        }
-        // 滑动：手指下面跟着一团渐变（选字时是主题色）。
-        if (drag > 0f) {
-            val half = 72.dp.toPx()
-            val color = if (phase == BottomLiftPhase.SELECT || select > 0.5f) accent else ink
-            drawRect(Brush.horizontalGradient(listOf(Color.Transparent, color.copy(alpha = 0.2f * drag), Color.Transparent),
-                startX = touchX - half, endX = touchX + half))
+        val pillW = 28.dp.toPx(); val pillH = minOf(3.dp.toPx(), size.height / 3)
+        val centerX = bottomLiftHintCenter(size.width, pillW + 6.dp.toPx(), originX, currentButtons?.invoke().orEmpty())
+        if (centerX != null) drawRoundRect(ink.copy(alpha = 0.24f * hint),
+            topLeft = Offset(centerX - pillW / 2, (size.height - pillH) / 2),
+            size = Size(pillW, pillH), cornerRadius = CornerRadius(pillH / 2))
+        // 长按蓄力 / 选字 / 滑动渐变：在离屏层绘制后用顶部纵向羽化遮罩（0 -> 1 平滑过渡），
+        // 避免顶部边缘与上方键盘背景色之间出现生硬截断线。
+        if (charge > 0f || select > 0f || drag > 0f) {
+            drawIntoCanvas { canvas ->
+                canvas.saveLayer(Rect(Offset.Zero, size), layerPaint)
+                try {
+                    // 按住蓄力：主题色从手指处向两边铺开。
+                    if (charge > 0f) {
+                        val half = (size.width * charge).coerceAtLeast(1f)
+                        drawRect(Brush.horizontalGradient(
+                            listOf(Color.Transparent, accent.copy(alpha = 0.28f * charge), Color.Transparent),
+                            startX = touchX - half, endX = touchX + half))
+                    }
+                    // 选字：整条变主题色，高度随弹簧略鼓出再回来。
+                    if (select > 0f) {
+                        val h = (size.height * (0.55f + 0.45f * select)).coerceIn(0f, size.height)
+                        drawRoundRect(accent.copy(alpha = (0.22f * select).coerceIn(0f, 0.28f)),
+                            topLeft = Offset(inset, (size.height - h) / 2),
+                            size = Size(size.width - inset * 2, h), cornerRadius = radius)
+                    }
+                    // 滑动：手指下面跟着一团渐变（选字时是主题色）。
+                    if (drag > 0f) {
+                        val half = 72.dp.toPx()
+                        val color = if (phase == BottomLiftPhase.SELECT || select > 0.5f) accent else ink
+                        drawRect(Brush.horizontalGradient(
+                            listOf(Color.Transparent, color.copy(alpha = 0.18f * drag), Color.Transparent),
+                            startX = touchX - half, endX = touchX + half))
+                    }
+                    // 顶部平滑羽化：y=0 处完全透明，往下柔和过渡到不透明，与键盘背景无缝衔接。
+                    drawRect(
+                        brush = Brush.verticalGradient(
+                            0.00f to Color.Transparent,
+                            0.20f to Color.Black.copy(alpha = 0.22f),
+                            0.46f to Color.Black.copy(alpha = 0.72f),
+                            0.72f to Color.Black,
+                            1.00f to Color.Black,
+                        ),
+                        blendMode = BlendMode.DstIn,
+                    )
+                } finally {
+                    canvas.restore()
+                }
+            }
         }
     }
 
-    return drawn.pointerInput(prefs.cursorStepDp, prefs.cursorSwipeLines, cursorUnitPx, shared, longPressToMoveCursor, cursorHoldMs) {
+    return drawn.pointerInput(prefs.cursorStepDp, prefs.cursorSwipeLines, cursorUnitPx, shared) {
         val pass = if (shared) PointerEventPass.Initial else PointerEventPass.Main
         val fallbackStepPx = prefs.cursorStepDp * cursorUnitPx
         awaitEachGesture {
@@ -141,49 +164,33 @@ internal fun Modifier.bottomLiftCursor(
             touchX = down.position.x
             phase = BottomLiftPhase.PRESSING
             try {
-                val decided = if (longPressToMoveCursor) {
-                    // 长按触发：按住不动满 cursorHoldMs 后激活移动光标，随后左右滑动移动光标；未满时长前松手或滑动则忽略。
-                    withTimeoutOrNull(cursorHoldMs) {
-                        while (true) {
-                            val change = awaitPointerEvent(pass).changes.firstOrNull { it.id == down.id }
-                            if (change == null || !change.pressed || change.isConsumed) break
-                            val dx = change.position.x - down.position.x
-                            val dy = change.position.y - down.position.y
-                            if (abs(dx) > slop || abs(dy) > slop) break
+                // 先等：横着滑过 slop → 移光标；按满 1 秒没动 → 选字；松手、被别人用掉、先竖着走 → 什么都不做。
+                val decided = withTimeoutOrNull(BOTTOM_LIFT_SELECT_MS) {
+                    var result: BottomLiftPhase? = null
+                    while (result == null) {
+                        val change = awaitPointerEvent(pass).changes.firstOrNull { it.id == down.id }
+                        if (change == null || !change.pressed || change.isConsumed) { result = BottomLiftPhase.IDLE; break }
+                        val dx = change.position.x - down.position.x
+                        val dy = change.position.y - down.position.y
+                        // 先竖着走的不是移光标（比如从这里往上划），放手不管。
+                        if (abs(dy) > slop && abs(dy) > abs(dx)) result = BottomLiftPhase.IDLE
+                        else if (abs(dx) > slop) {
+                            change.consume()
                             lastX = change.position.x
                             touchX = lastX
+                            result = BottomLiftPhase.CURSOR
                         }
-                        BottomLiftPhase.IDLE
-                    } ?: BottomLiftPhase.CURSOR
-                } else {
-                    // 先等：横着滑过 slop → 移光标；按满 1 秒没动 → 选字；松手、被别人用掉、先竖着走 → 什么都不做。
-                    withTimeoutOrNull(BOTTOM_LIFT_SELECT_MS) {
-                        var result: BottomLiftPhase? = null
-                        while (result == null) {
-                            val change = awaitPointerEvent(pass).changes.firstOrNull { it.id == down.id }
-                            if (change == null || !change.pressed || change.isConsumed) { result = BottomLiftPhase.IDLE; break }
-                            val dx = change.position.x - down.position.x
-                            val dy = change.position.y - down.position.y
-                            // 先竖着走的不是移光标（比如从这里往上划），放手不管。
-                            if (abs(dy) > slop && abs(dy) > abs(dx)) result = BottomLiftPhase.IDLE
-                            else if (abs(dx) > slop) {
-                                change.consume()
-                                lastX = change.position.x
-                                touchX = lastX
-                                result = BottomLiftPhase.CURSOR
-                            }
-                        }
-                        result
-                    } ?: BottomLiftPhase.SELECT
-                }
+                    }
+                    result
+                } ?: BottomLiftPhase.SELECT
                 if (decided == BottomLiftPhase.IDLE) return@awaitEachGesture
                 started = decided
                 phase = decided
-                view.performHapticFeedback(if (longPressToMoveCursor || decided == BottomLiftPhase.SELECT)
+                view.performHapticFeedback(if (decided == BottomLiftPhase.SELECT)
                     HapticFeedbackConstants.LONG_PRESS else HapticFeedbackConstants.CLOCK_TICK)
                 SpaceCursorShift.begin(select = decided == BottomLiftPhase.SELECT)
                 CursorLineMetrics.request()
-                if (!longPressToMoveCursor && decided == BottomLiftPhase.CURSOR) {
+                if (decided == BottomLiftPhase.CURSOR) {
                     steps.stepPx = lineCursorStepPx(rootView.width / 2f, prefs.cursorSwipeLines,
                         CursorLineMetrics.charsPerLine, fallbackStepPx, cursorUnitPx)
                     currentMove(steps.startDrag(lastX - down.position.x, slop))

@@ -4283,6 +4283,7 @@ private fun KeyboardBottomRowHost(
     callbacks: KeyboardCallbacks,
 ) {
     val editingInline = inlineEditor.active
+    val bottomLiftCursorEnabled = LocalKeyboardInputPreferences.current.bottomLiftCursor
     val bottomLayout = QuickActionLayout(state.toolbarButtons, state.menuButtons, state.bottomButtons)
     // 菜单里直接编辑只管工具栏和菜单：这一排变淡、不接触摸，也不当拖放目标（不把编辑器传进去）。
     CompositionLocalProvider(LocalInlineQuickActionEditor provides null) {
@@ -4299,8 +4300,8 @@ private fun KeyboardBottomRowHost(
             ),
             voiceAmplitude = voiceAmplitudeState.value,
             voiceState = state.voiceRecognitionState,
-            // 底部栏中间区域默认支持长按左右移动光标（编辑排列模式时屏蔽触摸）。
-            onCursorMove = if (editingInline) null else callbacks.onCursorMove,
+            // 仅在「按键与手势 → 底部留白滑动移动光标」开启时启用滑动移光标。
+            onCursorMove = if (editingInline || !bottomLiftCursorEnabled) null else callbacks.onCursorMove,
             onReorder = if (editingInline) null else callbacks.onUpdateQuickActions?.let { save ->
                 { ids: List<String> ->
                     save(QuickActionLayout.restoreHidden(

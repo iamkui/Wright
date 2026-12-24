@@ -146,9 +146,9 @@ internal fun KeyboardPanelSettingsContent(panel: KeyboardPanelLaunch.Panel, onBa
                     "在展开的菜单里直接调整按钮顺序和显示",
                     checked = rememberInlineQuickActionEditing(),
                     onCheckedChange = { SettingsPreferences.setInlineQuickActionEditing(context, it) })
-                // 键盘下方那排按钮：默认三区（左：剪贴板，中：无按键长按左右移动光标，右：收起键盘）。
+                // 键盘下方那排按钮：左剪贴板、右收起键盘；中间留白是否滑动移光标由「底部留白滑动移动光标」控制。
                 SettingsToggleItem(Icons.Outlined.CallToAction, "键盘底部按钮",
-                    "左：剪贴板 · 中：空白区长按左右移动光标 · 右：收起键盘（仅竖屏固定键盘显示）",
+                    "左：剪贴板 · 右：收起键盘（开启「底部留白滑动移动光标」后中间空白区可滑动移光标）",
                     checked = bottomEnabled,
                     onCheckedChange = { SettingsPreferences.setBottomRowEnabled(context, it) })
                 if (bottomEnabled) {

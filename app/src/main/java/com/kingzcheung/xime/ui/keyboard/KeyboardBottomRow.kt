@@ -25,7 +25,7 @@ import com.kingzcheung.xime.speech.RecognitionState
 
 /**
  * 底部功能栏：
- * 默认三区布局（左：剪贴板，中：无按键空白区长按左右移动光标，右：收起键盘）；
+ * 默认双侧布局（左：剪贴板，右：收起键盘）；开启「底部留白滑动移动光标」时中间空白区支持滑动移动光标。
  * 若用户自行在「排列」中增减到其他按钮数量，则回退到可排序等分布局。
  */
 @Composable
@@ -64,7 +64,6 @@ internal fun KeyboardBottomButtonRow(
         val strip = if (onCursorMove == null) Modifier else Modifier.bottomLiftCursor(
             onCursorMove = onCursorMove,
             buttonsInRoot = { buttons.mapNotNull { buttonBounds[it] } },
-            longPressToMoveCursor = true,
         )
         Box(Modifier.fillMaxSize().then(strip), contentAlignment = Alignment.Center) {
             if (isLeftCenterRight) {
