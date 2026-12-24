@@ -48,6 +48,23 @@ if (keystorePropertiesFile.exists()) {
 val requestedTargetAbis: List<String>? = providers.gradleProperty("targetAbi").orNull
     ?.split(",")?.map { it.trim() }?.filter { it.isNotEmpty() }
 
+// 支持 CI/本地通过 -PappVersionName=2.0.1（或 -PversionName=2.0.1）自动注入版本号，
+// 未指定时默认 2.0.0；versionCode 若未显式传入则按版本号单调递增计算，保证覆盖升级与 APK 文件名一致。
+val resolvedAppVersionName: String = (
+    providers.gradleProperty("appVersionName").orNull
+        ?: providers.gradleProperty("versionName").orNull
+    )?.trim()?.removePrefix("v")?.removePrefix("V")?.takeIf { it.isNotEmpty() } ?: "2.0.0"
+val resolvedAppVersionCode: Int = (
+    providers.gradleProperty("appVersionCode").orNull
+        ?: providers.gradleProperty("versionCode").orNull
+    )?.trim()?.toIntOrNull() ?: run {
+    val parts = resolvedAppVersionName.substringBefore("-").split(".").map { it.toIntOrNull() ?: 0 }
+    val major = parts.getOrElse(0) { 2 }
+    val minor = parts.getOrElse(1) { 0 }
+    val patch = parts.getOrElse(2) { 0 }
+    20260000 + major * 1000 + minor * 100 + patch
+}
+
 android {
     namespace = "com.kingzcheung.xime"
     if (providers.gradleProperty("bundleModels").orNull == "true") {
@@ -82,11 +99,8 @@ android {
         applicationId = "com.wright.ime"
         minSdk = libs.versions.androidMinSdk.get().toInt()
         targetSdk = libs.versions.androidTargetSdk.get().toInt()
-        // 按发布批次定号：兼容修复升 PATCH，兼容功能升 MINOR 并归零 PATCH。
-        // 不兼容变更升 MAJOR；日常编辑不逐次升号。完整规则见 docs/packaging.md。
-        // versionCode 是独立递增的交付序号；同批普通版与内置版共用。
-        versionCode = 20262000
-        versionName = "2.0.0"
+        versionCode = resolvedAppVersionCode
+        versionName = resolvedAppVersionName
 
 
         // Isolated Compose rendering on a local x86 emulator; ordinary device tests keep the full app.

@@ -75,6 +75,7 @@ object WrightUpdater {
             val request = Request.Builder()
                 .url(LATEST_RELEASE_API)
                 .header("Accept", "application/vnd.github+json")
+                .header("Cache-Control", "no-cache")
                 .header("User-Agent", "Wright/${BuildConfig.VERSION_NAME}")
                 .build()
             client.newCall(request).execute().use { response ->
@@ -99,7 +100,8 @@ object WrightUpdater {
                 }
 
                 val htmlUrl = json.optString("html_url").ifBlank { RELEASES_URL }
-                val notes = json.optString("body").trim().ifBlank { "无更新说明" }
+                val rawBody = json.optString("body").trim()
+                val displayNotes = formatReleaseNotes(rawBody)
                 val assets = json.optJSONArray("assets")
                 val chosen = pickBestApkAsset(assets)
                     ?: return@withContext CheckResult.Error("发现新版本 $remoteVersion，但未找到适配当前设备的 APK 附件")
@@ -112,13 +114,13 @@ object WrightUpdater {
                 val shaFromDigest = digest.removePrefix("sha256:").takeIf {
                     digest.startsWith("sha256:", ignoreCase = true) && it.length == 64
                 }
-                val shaFromBody = SHA256_REGEX.find(notes)?.groupValues?.getOrNull(1)
+                val shaFromBody = SHA256_REGEX.find(rawBody)?.groupValues?.getOrNull(1)
 
                 CheckResult.UpdateAvailable(
                     ReleaseInfo(
                         versionName = remoteVersion,
                         tagName = tagName,
-                        releaseNotes = notes,
+                        releaseNotes = displayNotes,
                         htmlUrl = htmlUrl,
                         apkName = chosen.optString("name", "Wright-$remoteVersion.apk"),
                         downloadUrl = downloadUrl,
@@ -150,6 +152,7 @@ object WrightUpdater {
         try {
             val request = Request.Builder()
                 .url(release.downloadUrl)
+                .header("Cache-Control", "no-cache")
                 .header("User-Agent", "Wright/${BuildConfig.VERSION_NAME}")
                 .build()
             client.newCall(request).execute().use { response ->
@@ -247,7 +250,7 @@ object WrightUpdater {
                 val name = obj.optString("name")
                 if (name.endsWith(".apk", ignoreCase = true)) add(obj)
             }
-        }
+        }.sortedByDescending { it.optString("updated_at") }
         if (apks.isEmpty()) return null
         val abis = Build.SUPPORTED_ABIS.map { it.lowercase() }
         for (abi in abis) {
@@ -258,6 +261,19 @@ object WrightUpdater {
             val lower = asset.optString("name").lowercase()
             knownAbis.none { lower.contains(it) }
         } ?: apks.first()
+    }
+
+    /** 清理 GitHub Release 自动附带的 Full Changelog 链接和安装包校验信息块，只保留面向用户的更新说明。 */
+    internal fun formatReleaseNotes(raw: String): String {
+        if (raw.isBlank()) return "包含功能优化与问题修复"
+        val withoutPackageSection = raw
+            .replace(Regex("""(?mi)^#{1,6}\s*安装包校验信息[\s\S]*$"""), "")
+            .replace(Regex("""(?mi)^\s*(?:\*\*)?Full\s+Changelog(?:\*\*)?\s*:.*$"""), "")
+            .replace(Regex("""(?mi)^\s*[-*]\s*(?:文件名|大小|SHA-?256)\s*[：:].*$"""), "")
+            .replace(Regex("""<!--[\s\S]*?-->"""), "")
+            .replace(Regex("""\n{3,}"""), "\n\n")
+            .trim()
+        return withoutPackageSection.ifBlank { "包含功能优化与问题修复" }
     }
 
     private fun verifyPackageAndSignature(context: Context, apkFile: File): String? {

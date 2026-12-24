@@ -93,12 +93,33 @@ jobs:
             echo "::warning::未配置正式签名 Secrets，本次手动构建将使用调试签名兜底（仅用于测试，不可用于正式覆盖升级）。"
           fi
 
+      - name: Resolve release version
+        id: ver
+        run: |
+          DEFAULT_VER="2.0.0"
+          RESOLVED_TAG="${{ github.ref_name }}"
+          if [[ "${{ github.ref_type }}" != "tag" ]]; then
+            RESOLVED_TAG="${{ inputs.release_tag }}"
+            if [[ -z "$RESOLVED_TAG" ]]; then
+              RESOLVED_TAG="v${DEFAULT_VER}"
+            fi
+          fi
+          APP_VER="${RESOLVED_TAG#v}"
+          APP_VER="${APP_VER#V}"
+          if [[ -z "$APP_VER" ]]; then
+            APP_VER="$DEFAULT_VER"
+          fi
+          echo "tag=$RESOLVED_TAG" >> "$GITHUB_OUTPUT"
+          echo "version=$APP_VER" >> "$GITHUB_OUTPUT"
+          echo "Resolved release tag=$RESOLVED_TAG, versionName=$APP_VER"
+
       - name: Build arm64-v8a Release R8 APK
         run: |
           chmod +x gradlew
           ./gradlew :app:assembleRelease \
             -x prepareOfflineTranslateLibraries \
             -PtargetAbi=arm64-v8a \
+            -PappVersionName="${{ steps.ver.outputs.version }}" \
             --no-daemon \
             --console=plain
 
@@ -121,20 +142,12 @@ jobs:
           fi
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs "$APK_PATH"
 
-          APP_VER="$(grep -oE 'versionName = "[^"]+"' app/build.gradle.kts | head -n 1 | cut -d'"' -f2)"
-          RESOLVED_TAG="${{ github.ref_name }}"
-          if [[ "${{ github.ref_type }}" != "tag" ]]; then
-            RESOLVED_TAG="${{ inputs.release_tag }}"
-            if [[ -z "$RESOLVED_TAG" ]]; then
-              RESOLVED_TAG="v${APP_VER}"
-            fi
-          fi
           echo "path=$APK_PATH" >> "$GITHUB_OUTPUT"
           echo "name=$APK_NAME" >> "$GITHUB_OUTPUT"
           echo "sha256=$APK_SHA256" >> "$GITHUB_OUTPUT"
           echo "size_mb=$APK_SIZE_MB" >> "$GITHUB_OUTPUT"
-          echo "tag=$RESOLVED_TAG" >> "$GITHUB_OUTPUT"
-          echo "Verified $APK_NAME (${APK_SIZE_MB} MB), tag=$RESOLVED_TAG, SHA-256: $APK_SHA256"
+          echo "tag=${{ steps.ver.outputs.tag }}" >> "$GITHUB_OUTPUT"
+          echo "Verified $APK_NAME (${APK_SIZE_MB} MB), tag=${{ steps.ver.outputs.tag }}, SHA-256: $APK_SHA256"
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
@@ -149,14 +162,8 @@ jobs:
         with:
           tag_name: ${{ steps.apk.outputs.tag }}
           name: Wright ${{ steps.apk.outputs.tag }}
-          generate_release_notes: true
-          body: |
-            ${{ inputs.release_notes }}
-
-            ### 安装包校验信息
-            - 文件名：`${{ steps.apk.outputs.name }}`
-            - 大小：`${{ steps.apk.outputs.size_mb }} MB`
-            - SHA-256：`${{ steps.apk.outputs.sha256 }}`
+          generate_release_notes: ${{ inputs.release_notes == '' }}
+          body: ${{ inputs.release_notes }}
           files: |
             ${{ steps.apk.outputs.path }}
 

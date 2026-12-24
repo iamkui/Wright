@@ -229,14 +229,6 @@ fun AboutContent(
                     modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    val sizeText = if (release.sizeBytes > 0L) {
-                        String.format(java.util.Locale.ROOT, " · %.1f MB", release.sizeBytes / (1024f * 1024f))
-                    } else ""
-                    Text(
-                        text = "${release.apkName}$sizeText",
-                        fontSize = 12.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
                     Text(
                         text = release.releaseNotes,
                         fontSize = 14.sp,
