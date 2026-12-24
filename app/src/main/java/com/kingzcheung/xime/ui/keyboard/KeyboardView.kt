@@ -431,8 +431,8 @@ fun KeyboardView(
     // 空格上的布局名换布局后淡出（他 12-13）：开关和布局矩阵都在这里定，空格键只看合出来的一个值。
     val spaceNameFade = storedInputPreferences.spaceNameFade && com.kingzcheung.xime.settings.LayoutFeatures.supports(
         com.kingzcheung.xime.settings.LayoutFeature.SPACE_NAME_FADE, state.inputProfile)
-    val inputPreferences = remember(storedInputPreferences, splitFitsScreen, slideKeyboard, spaceNameFade) {
-        (if (storedInputPreferences.splitKeyboardEnabled && !splitFitsScreen)
+    val inputPreferences = remember(storedInputPreferences, splitFitsScreen, state.isFloatingMode, slideKeyboard, spaceNameFade) {
+        (if (storedInputPreferences.splitKeyboardEnabled && (!splitFitsScreen || state.isFloatingMode))
             storedInputPreferences.copy(splitKeyboardEnabled = false) else storedInputPreferences)
             .forSlideKeyboard(slideKeyboard).copy(slideView = true, spaceNameFade = spaceNameFade)
     }

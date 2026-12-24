@@ -920,14 +920,14 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         }
     }
 
-    /** 当前布局真正以分体显示（偏好开启、屏幕够宽，且是 26 键字母布局）。 */
-    internal fun splitKeyboardActive(state: InputUIState): Boolean =
-        SettingsPreferences.isSplitKeyboardShown(this) &&
+    /** 当前布局真正以分体显示（仅固定模式生效；悬浮模式始终为紧凑可自由调节大小的浮窗，不占满整屏宽）。 */
+    internal fun splitKeyboardActive(state: InputUIState, floating: Boolean = state.isFloatingMode): Boolean =
+        !floating && SettingsPreferences.isSplitKeyboardShown(this) &&
             com.kingzcheung.xime.ui.keyboard.supportsSplitKeyboard(state.currentSchemaId, state.isAsciiMode)
 
-    /** 分体且键盘撑满整屏宽（26/14 键两半、固定九键数字|字母两半）：宽度占满、无水平偏移，不改存着的非分体宽度。 */
+    /** 分体且键盘撑满整屏宽（仅固定模式生效；悬浮模式始终按非分体浮窗尺寸计算）。 */
     internal fun splitFullWidthActive(state: InputUIState, floating: Boolean = state.isFloatingMode): Boolean =
-        SettingsPreferences.isSplitKeyboardShown(this) &&
+        !floating && SettingsPreferences.isSplitKeyboardShown(this) &&
             com.kingzcheung.xime.ui.keyboard.splitsFullWidth(state.currentSchemaId, state.isAsciiMode, floating)
 
     private fun updateGlassOpacity(opacity: Float) {
@@ -4049,11 +4049,12 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
                                      onFloatingModeChange = { enabled ->
                                          restoreKeyboardDisplayMode(enabled, floatingMinY, persist = false)
                                      },
-                                     // 屏幕太窄（手机竖屏）时分体按钮显示未选中并禁用，存着的「分体键盘」不动。
-                                     isSplitKeyboard = SettingsPreferences.isSplitKeyboardShown(this@XimeInputMethodService),
+                                     // 屏幕太窄（手机竖屏）或悬浮模式时分体按钮显示未选中并禁用，存着的「分体键盘」不动。
+                                     isSplitKeyboard = !state.isFloatingMode && SettingsPreferences.isSplitKeyboardShown(this@XimeInputMethodService),
                                      // 始终传入回调：当前方案不支持分体时由覆盖层禁用按钮，
                                      // 而不是让按钮整个消失（用户无法判断是禁用还是坏了）。
-                                     splitKeyboardSupported = com.kingzcheung.xime.ui.keyboard.splitsFullWidth(state.currentSchemaId, state.isAsciiMode, state.isFloatingMode) &&
+                                     splitKeyboardSupported = !state.isFloatingMode &&
+                                         com.kingzcheung.xime.ui.keyboard.splitsFullWidth(state.currentSchemaId, state.isAsciiMode, state.isFloatingMode) &&
                                          com.kingzcheung.xime.ui.keyboard.SplitKeyboardGeometry.fitsScreen(resources.configuration),
                                      onSplitKeyboardChange = { enabled ->
                                          // 返回已撤销调节时，旧面板的最后一帧不能再改写分体开关。
@@ -4524,7 +4525,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
             else config.screenHeightDp - (if (reset) 0 else state.keyboardBottomPaddingDp)).coerceAtLeast(1)
         val maximumHeight = heightBounds.last.coerceAtMost(availableHeight)
         val requestedHeight = height.coerceIn(heightBounds.first.coerceAtMost(maximumHeight)..maximumHeight)
-        val split = splitKeyboardActive(state)
+        val split = splitKeyboardActive(state, floating)
         val physicalMetrics = keyboardPhysicalMetrics(this, window.window?.decorView?.display)
         val splitGap = if (split) com.kingzcheung.xime.ui.keyboard.SplitKeyboardGeometry.resolvedGap(
             SettingsPreferences.getSplitGapFraction(this, landscape), availableWidthDp.toFloat(),
