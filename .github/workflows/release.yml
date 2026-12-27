@@ -203,3 +203,69 @@ jobs:
       - name: Clean up temporary keystore files
         if: always()
         run: rm -f app/keystore.properties app/wright-release.jks app/build/release-keystore.jks
+
+      - name: Update docs/CHANGELOG.md on main
+        if: github.ref_type == 'tag' || (github.event_name == 'workflow_dispatch' && inputs.publish_release == true)
+        env:
+          RELEASE_TAG: ${{ steps.ver.outputs.tag }}
+          NOTES_FILE: ${{ steps.ver.outputs.notes_file }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git fetch origin main --depth=20
+          git checkout -B main origin/main
+
+          python3 - <<'PY'
+          import datetime
+          import os
+          import pathlib
+          import subprocess
+
+          tag = os.environ["RELEASE_TAG"].strip()
+          notes_path = pathlib.Path(os.environ["NOTES_FILE"])
+          notes = notes_path.read_text(encoding="utf-8").strip() if notes_path.exists() else ""
+          if not notes:
+              notes = subprocess.check_output(
+                  ["git", "log", "-1", "--pretty=%s", tag],
+                  text=True,
+              ).strip() or "常规版本发布"
+
+          changelog_path = pathlib.Path("docs/CHANGELOG.md")
+          changelog_path.parent.mkdir(parents=True, exist_ok=True)
+          header = (
+              "# 更新日志\n\n"
+              "本文件由发布工作流（[release.yml](../.github/workflows/release.yml)）在发布新版本时自动更新，"
+              "记录 Wright 的版本变更。\n\n"
+          )
+
+          existing = changelog_path.read_text(encoding="utf-8") if changelog_path.exists() else header
+          section_prefix = f"## {tag} "
+          if f"\n{section_prefix}" in existing or existing.startswith(section_prefix) or f"\n## {tag}\n" in existing:
+              print(f"Changelog already contains {tag}, skipping.")
+              raise SystemExit(0)
+
+          today = datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=8))).strftime("%Y-%m-%d")
+          bullets = "\n".join(
+              line if line.lstrip().startswith(("-", "*")) else f"- {line}"
+              for line in notes.splitlines()
+              if line.strip()
+          )
+          new_section = f"## {tag} ({today})\n\n{bullets}\n\n"
+
+          marker = "\n## "
+          idx = existing.find(marker)
+          if idx != -1:
+              updated = existing[:idx + 1] + new_section + existing[idx + 1:]
+          else:
+              base = existing if existing.endswith("\n\n") else existing.rstrip() + "\n\n"
+              updated = base + new_section
+
+          changelog_path.write_text(updated, encoding="utf-8")
+          PY
+
+          if [[ -n "$(git status --porcelain docs/CHANGELOG.md)" ]]; then
+            git add docs/CHANGELOG.md
+            git commit -m "docs: 记录 ${RELEASE_TAG} 更新日志 [skip ci]"
+            git push origin HEAD:main
+          fi
