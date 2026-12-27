@@ -112,17 +112,27 @@ jobs:
             APP_VER="$DEFAULT_VER"
           fi
 
-          NOTES_FILE="$RUNNER_TEMP/release_notes.txt"
-          : > "$NOTES_FILE"
+          RAW_NOTES=""
           if [[ -n "$INPUT_NOTES" ]]; then
-            printf '%s\n' "$INPUT_NOTES" > "$NOTES_FILE"
+            RAW_NOTES="$INPUT_NOTES"
           elif [[ "${{ github.ref_type }}" == "tag" ]]; then
-            TAG_OBJ_TYPE="$(git cat-file -t "refs/tags/${{ github.ref_name }}" 2>/dev/null || true)"
+            # actions/checkout@v4 默认按 commit SHA 检出，会把 refs/tags/<tag> 指向 commit 而丢弃 annotated tag 说明；
+            # 强制拉回远端真实 tag 对象后再读取 %(contents)。
+            git fetch --force --no-tags --depth=1 origin "refs/tags/${RESOLVED_TAG}:refs/tags/${RESOLVED_TAG}" || true
+            TAG_OBJ_TYPE="$(git cat-file -t "refs/tags/${RESOLVED_TAG}" 2>/dev/null || true)"
             if [[ "$TAG_OBJ_TYPE" == "tag" ]]; then
-              git for-each-ref --format='%(contents)' "refs/tags/${{ github.ref_name }}" > "$NOTES_FILE"
+              RAW_NOTES="$(git for-each-ref --format='%(contents)' "refs/tags/${RESOLVED_TAG}" || true)"
+            fi
+            # 若推送的是无附注轻量标签，兜底使用该提交的 commit message，避免只生成 Full Changelog。
+            if [[ -z "${RAW_NOTES//[[:space:]]/}" ]]; then
+              RAW_NOTES="$(git log -1 --pretty=%B "refs/tags/${RESOLVED_TAG}" 2>/dev/null || true)"
             fi
           fi
-          if [[ -s "$NOTES_FILE" ]]; then
+
+          NOTES_FILE="$RUNNER_TEMP/release_notes.txt"
+          : > "$NOTES_FILE"
+          if [[ -n "${RAW_NOTES//[[:space:]]/}" ]]; then
+            printf '%s\n' "$RAW_NOTES" > "$NOTES_FILE"
             echo "has_notes=true" >> "$GITHUB_OUTPUT"
           else
             echo "has_notes=false" >> "$GITHUB_OUTPUT"
@@ -130,7 +140,11 @@ jobs:
           echo "notes_file=$NOTES_FILE" >> "$GITHUB_OUTPUT"
           echo "tag=$RESOLVED_TAG" >> "$GITHUB_OUTPUT"
           echo "version=$APP_VER" >> "$GITHUB_OUTPUT"
-          echo "Resolved release tag=$RESOLVED_TAG, versionName=$APP_VER, has_notes=$([[ -s "$NOTES_FILE" ]] && echo true || echo false)"
+          echo "Resolved release tag=$RESOLVED_TAG, versionName=$APP_VER, tagObjType=${TAG_OBJ_TYPE:-none}, has_notes=$([[ -s "$NOTES_FILE" ]] && echo true || echo false)"
+          if [[ -s "$NOTES_FILE" ]]; then
+            echo "Resolved release notes:"
+            cat "$NOTES_FILE"
+          fi
 
       - name: Build arm64-v8a Release R8 APK
         run: |
