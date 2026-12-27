@@ -1407,7 +1407,7 @@ private fun TopBarNumberRow(
             numberRowHalfGap = numberRowHalfGap,
             pressOverlayColor = pressOverlayColor,
             onMenuClick = onMenuClick,
-            modifier = Modifier.weight(if (extraActions.isNotEmpty()) 1.2f else 1.85f).fillMaxHeight(),
+            modifier = Modifier.weight(if (extraActions.isNotEmpty()) 1.1f else 1.35f).fillMaxHeight(),
         )
         extraActions.forEach { action ->
             NumberRowFallbackActionButton(
