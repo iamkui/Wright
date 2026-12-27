@@ -61,6 +61,11 @@
 # 不让 R8 把里层 lambda 再内联进外层。
 -keepclassmembers,allowobfuscation,allowshrinking class com.kingzcheung.xime.ui.keyboard.KeyboardViewKt {
     *** KeyboardView*(...);
+    *** KeyboardPanelModeContent*(...);
+    *** KeyboardIncognitoConfirmLayer*(...);
+    *** KeyboardCandidateRevealOverlays*(...);
+    *** KeyboardForgetLearningConfirmLayer*(...);
+    *** KeyboardOverlayPanelContent*(...);
     *** KeyboardBottomRowHost*(...);
     *** KeyboardVoiceNoticeLayer*(...);
     *** KeyboardSchemePreparingLayer*(...);

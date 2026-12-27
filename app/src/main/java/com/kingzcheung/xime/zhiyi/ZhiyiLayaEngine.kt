@@ -1,16 +1,8 @@
 package com.kingzcheung.xime.zhiyi
 
-import ai.onnxruntime.OnnxJavaType
-import ai.onnxruntime.OnnxTensor
-import ai.onnxruntime.OrtEnvironment
-import ai.onnxruntime.OrtLoggingLevel
-import ai.onnxruntime.OrtSession
 import android.util.Log
 import org.json.JSONObject
 import java.io.File
-import java.nio.ByteBuffer
-import java.nio.FloatBuffer
-import java.nio.LongBuffer
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.exp
 import kotlin.math.ln
@@ -25,8 +17,7 @@ import kotlin.math.max
  */
 internal class ZhiyiLayaEngine private constructor(
     val modelId: String,
-    private val env: OrtEnvironment,
-    private val session: OrtSession,
+    private val session: ZhiyiOrtSession,
     private val tok: UnigramTokenizer,
     private val ctok: UnigramTokenizer,
     private val ctxLimit: Int,
@@ -110,45 +101,38 @@ internal class ZhiyiLayaEngine private constructor(
         val emptyEncShape = longArrayOf(8L, 1L, 4L, 0L, 64L)
         val emptyChoiceShape = longArrayOf(1L, 1L, 4L, 0L, 64L)
 
-        val tensors = ArrayList<OnnxTensor>(10)
-        try {
-            fun add(t: OnnxTensor): OnnxTensor { tensors.add(t); return t }
-            val feeds = HashMap<String, OnnxTensor>(10)
-            feeds["is_step"] = add(OnnxTensor.createTensor(env, false))
-            feeds["input_ids"] = add(OnnxTensor.createTensor(env, LongBuffer.wrap(inputIds), longArrayOf(1L, head.size.toLong())))
-            feeds["unit_ids"] = add(OnnxTensor.createTensor(env, LongBuffer.wrap(unitIds), longArrayOf(1L, head.size.toLong())))
-            feeds["past_enc_k"] = add(OnnxTensor.createTensor(env, FloatBuffer.wrap(emptyEnc), emptyEncShape))
-            feeds["past_enc_v"] = add(OnnxTensor.createTensor(env, FloatBuffer.wrap(emptyEnc), emptyEncShape))
-            feeds["past_choice_k"] = add(OnnxTensor.createTensor(env, FloatBuffer.wrap(emptyEnc), emptyChoiceShape))
-            feeds["past_choice_v"] = add(OnnxTensor.createTensor(env, FloatBuffer.wrap(emptyEnc), emptyChoiceShape))
-            feeds["past_mask"] = add(createBoolTensor(BooleanArray(0), longArrayOf(1L, 0L)))
-            feeds["marker_pos"] = add(OnnxTensor.createTensor(env, LongBuffer.wrap(longArrayOf(0L)), longArrayOf(1L, 1L)))
-            feeds["ctx_tail"] = add(OnnxTensor.createTensor(env, LongBuffer.wrap(longArrayOf(t0, t1)), longArrayOf(1L, 2L)))
+        val feeds = HashMap<String, ZhiyiOrtSession.InputTensor>(10)
+        feeds["is_step"] = scalarBool(false)
+        feeds["input_ids"] = int64Tensor(inputIds, longArrayOf(1L, head.size.toLong()))
+        feeds["unit_ids"] = int64Tensor(unitIds, longArrayOf(1L, head.size.toLong()))
+        feeds["past_enc_k"] = floatTensor(emptyEnc, emptyEncShape)
+        feeds["past_enc_v"] = floatTensor(emptyEnc, emptyEncShape)
+        feeds["past_choice_k"] = floatTensor(emptyEnc, emptyChoiceShape)
+        feeds["past_choice_v"] = floatTensor(emptyEnc, emptyChoiceShape)
+        feeds["past_mask"] = boolTensor(BooleanArray(0), longArrayOf(1L, 0L))
+        feeds["marker_pos"] = int64Tensor(longArrayOf(0L), longArrayOf(1L, 1L))
+        feeds["ctx_tail"] = int64Tensor(longArrayOf(t0, t1), longArrayOf(1L, 2L))
 
-            val requested = setOf("present_0", "present_1", "present_2", "present_3", "cross_k_out", "cross_v_out", "cross_mask_out")
-            session.run(feeds, requested).use { res ->
-                val (p0, p0s) = readFloatTensor(res.get("present_0").get() as OnnxTensor)
-                val (p1, p1s) = readFloatTensor(res.get("present_1").get() as OnnxTensor)
-                val (p2, p2s) = readFloatTensor(res.get("present_2").get() as OnnxTensor)
-                val (p3, p3s) = readFloatTensor(res.get("present_3").get() as OnnxTensor)
-                val (ck, cks) = readFloatTensor(res.get("cross_k_out").get() as OnnxTensor)
-                val (cv, cvs) = readFloatTensor(res.get("cross_v_out").get() as OnnxTensor)
-                val (cm, cms) = readBoolTensor(res.get("cross_mask_out").get() as OnnxTensor)
+        val requested = listOf("present_0", "present_1", "present_2", "present_3", "cross_k_out", "cross_v_out", "cross_mask_out")
+        val res = session.run(feeds, requested)
+        val (p0, p0s) = readFloatTensor(res.getValue("present_0"))
+        val (p1, p1s) = readFloatTensor(res.getValue("present_1"))
+        val (p2, p2s) = readFloatTensor(res.getValue("present_2"))
+        val (p3, p3s) = readFloatTensor(res.getValue("present_3"))
+        val (ck, cks) = readFloatTensor(res.getValue("cross_k_out"))
+        val (cv, cvs) = readFloatTensor(res.getValue("cross_v_out"))
+        val (cm, cms) = readBoolTensor(res.getValue("cross_mask_out"))
 
-                cachedHeadIds = head.copyOf()
-                cachedPresent0 = p0; cachedPresent0Shape = p0s
-                cachedPresent1 = p1; cachedPresent1Shape = p1s
-                cachedPresent2 = p2; cachedPresent2Shape = p2s
-                cachedPresent3 = p3; cachedPresent3Shape = p3s
-                cachedCrossK = ck; cachedCrossKShape = cks
-                cachedCrossV = cv; cachedCrossVShape = cvs
-                cachedCrossMask = cm; cachedCrossMaskShape = cms
+        cachedHeadIds = head.copyOf()
+        cachedPresent0 = p0; cachedPresent0Shape = p0s
+        cachedPresent1 = p1; cachedPresent1Shape = p1s
+        cachedPresent2 = p2; cachedPresent2Shape = p2s
+        cachedPresent3 = p3; cachedPresent3Shape = p3s
+        cachedCrossK = ck; cachedCrossKShape = cks
+        cachedCrossV = cv; cachedCrossVShape = cvs
+        cachedCrossMask = cm; cachedCrossMaskShape = cms
 
-                return ContextCache(head.size, t0, t1, p0, p0s, p1, p1s, p2, p2s, p3, p3s, ck, cks, cv, cvs, cm, cms)
-            }
-        } finally {
-            tensors.forEach { runCatching { it.close() } }
-        }
+        return ContextCache(head.size, t0, t1, p0, p0s, p1, p1s, p2, p2s, p3, p3s, ck, cks, cv, cvs, cm, cms)
     }
 
     /**
@@ -206,34 +190,27 @@ internal class ZhiyiLayaEngine private constructor(
             val markersArr = LongArray(markers.size) { markers[it] }
             val pastMask = BooleanArray(cache.headLen) { true }
 
-            val tensors = ArrayList<OnnxTensor>(10)
-            try {
-                fun add(t: OnnxTensor): OnnxTensor { tensors.add(t); return t }
-                val feeds = HashMap<String, OnnxTensor>(10)
-                feeds["is_step"] = add(OnnxTensor.createTensor(env, false))
-                feeds["input_ids"] = add(OnnxTensor.createTensor(env, LongBuffer.wrap(idsArr), longArrayOf(1L, seqLen)))
-                feeds["unit_ids"] = add(OnnxTensor.createTensor(env, LongBuffer.wrap(unitsArr), longArrayOf(1L, seqLen)))
-                feeds["past_enc_k"] = add(OnnxTensor.createTensor(env, FloatBuffer.wrap(cache.p0), cache.p0Shape))
-                feeds["past_enc_v"] = add(OnnxTensor.createTensor(env, FloatBuffer.wrap(cache.p1), cache.p1Shape))
-                feeds["past_choice_k"] = add(OnnxTensor.createTensor(env, FloatBuffer.wrap(cache.p2), cache.p2Shape))
-                feeds["past_choice_v"] = add(OnnxTensor.createTensor(env, FloatBuffer.wrap(cache.p3), cache.p3Shape))
-                feeds["past_mask"] = add(createBoolTensor(pastMask, longArrayOf(1L, cache.headLen.toLong())))
-                feeds["marker_pos"] = add(OnnxTensor.createTensor(env, LongBuffer.wrap(markersArr), longArrayOf(1L, markersArr.size.toLong())))
-                feeds["ctx_tail"] = add(OnnxTensor.createTensor(env, LongBuffer.wrap(longArrayOf(cache.tail0, cache.tail1)), longArrayOf(1L, 2L)))
+            val feeds = HashMap<String, ZhiyiOrtSession.InputTensor>(10)
+            feeds["is_step"] = scalarBool(false)
+            feeds["input_ids"] = int64Tensor(idsArr, longArrayOf(1L, seqLen))
+            feeds["unit_ids"] = int64Tensor(unitsArr, longArrayOf(1L, seqLen))
+            feeds["past_enc_k"] = floatTensor(cache.p0, cache.p0Shape)
+            feeds["past_enc_v"] = floatTensor(cache.p1, cache.p1Shape)
+            feeds["past_choice_k"] = floatTensor(cache.p2, cache.p2Shape)
+            feeds["past_choice_v"] = floatTensor(cache.p3, cache.p3Shape)
+            feeds["past_mask"] = boolTensor(pastMask, longArrayOf(1L, cache.headLen.toLong()))
+            feeds["marker_pos"] = int64Tensor(markersArr, longArrayOf(1L, markersArr.size.toLong()))
+            feeds["ctx_tail"] = int64Tensor(longArrayOf(cache.tail0, cache.tail1), longArrayOf(1L, 2L))
 
-                session.run(feeds, setOf("logits")).use { res ->
-                    val (logits, _) = readFloatTensor(res.get("logits").get() as OnnxTensor)
-                    val out = ArrayList<Pair<String, Float>>(validCands.size)
-                    for (i in validCands.indices) {
-                        val s = logits.getOrElse(i) { Float.NEGATIVE_INFINITY }
-                        if (s.isFinite()) out.add(validCands[i] to s)
-                    }
-                    out.sortByDescending { it.second }
-                    return out
-                }
-            } finally {
-                tensors.forEach { runCatching { it.close() } }
+            val res = session.run(feeds, listOf("logits"))
+            val (logits, _) = readFloatTensor(res.getValue("logits"))
+            val out = ArrayList<Pair<String, Float>>(validCands.size)
+            for (i in validCands.indices) {
+                val s = logits.getOrElse(i) { Float.NEGATIVE_INFINITY }
+                if (s.isFinite()) out.add(validCands[i] to s)
             }
+            out.sortByDescending { it.second }
+            return out
         }
     }
 
@@ -353,30 +330,23 @@ internal class ZhiyiLayaEngine private constructor(
         val slotStates: FloatArray
         val slotHidden: Int
 
-        val encTensors = ArrayList<OnnxTensor>(4)
-        try {
-            fun add(t: OnnxTensor): OnnxTensor { encTensors.add(t); return t }
-            val feeds = HashMap<String, OnnxTensor>(4)
-            feeds["is_step"] = add(OnnxTensor.createTensor(env, false))
-            feeds["is_compose"] = add(OnnxTensor.createTensor(env, true))
-            feeds["input_ids"] = add(OnnxTensor.createTensor(env, LongBuffer.wrap(encIdsArr), longArrayOf(1L, encIdsArr.size.toLong())))
-            feeds["unit_ids"] = add(OnnxTensor.createTensor(env, LongBuffer.wrap(encUidsArr), longArrayOf(1L, encUidsArr.size.toLong())))
+        val feeds = HashMap<String, ZhiyiOrtSession.InputTensor>(4)
+        feeds["is_step"] = scalarBool(false)
+        feeds["is_compose"] = scalarBool(true)
+        feeds["input_ids"] = int64Tensor(encIdsArr, longArrayOf(1L, encIdsArr.size.toLong()))
+        feeds["unit_ids"] = int64Tensor(encUidsArr, longArrayOf(1L, encUidsArr.size.toLong()))
 
-            val req = setOf("cross_k_out", "cross_v_out", "cross_mask_out", "slot_states")
-            session.run(feeds, req).use { res ->
-                val ckPair = readFloatTensor(res.get("cross_k_out").get() as OnnxTensor)
-                val cvPair = readFloatTensor(res.get("cross_v_out").get() as OnnxTensor)
-                val cmPair = readBoolTensor(res.get("cross_mask_out").get() as OnnxTensor)
-                val slPair = readFloatTensor(res.get("slot_states").get() as OnnxTensor)
-                ck = ckPair.first; ckShape = ckPair.second
-                cv = cvPair.first; cvShape = cvPair.second
-                cm = cmPair.first; cmShape = cmPair.second
-                slotStates = slPair.first
-                slotHidden = slPair.second.last().toInt()
-            }
-        } finally {
-            encTensors.forEach { runCatching { it.close() } }
-        }
+        val req = listOf("cross_k_out", "cross_v_out", "cross_mask_out", "slot_states")
+        val encRes = session.run(feeds, req)
+        val ckPair = readFloatTensor(encRes.getValue("cross_k_out"))
+        val cvPair = readFloatTensor(encRes.getValue("cross_v_out"))
+        val cmPair = readBoolTensor(encRes.getValue("cross_mask_out"))
+        val slPair = readFloatTensor(encRes.getValue("slot_states"))
+        ck = ckPair.first; ckShape = ckPair.second
+        cv = cvPair.first; cvShape = cvPair.second
+        cm = cmPair.first; cmShape = cmPair.second
+        slotStates = slPair.first
+        slotHidden = slPair.second.last().toInt()
 
         // 3. 每个音节槽位的允许字符表 A[slot][charId]
         val allowedPerSlot = Array(nSlots) { s -> unitMaskZhHans(plainUnits[s]) }
@@ -431,42 +401,30 @@ internal class ZhiyiLayaEngine private constructor(
             val repCv = repeatCrossKv(cv, decLayers, decHeads * crossSeqLen * decHeadDim, bCount)
             val repCm = repeatCrossMask(cm, crossSeqLen, bCount)
 
-            val stepTensors = ArrayList<OnnxTensor>(10)
-            val logits: FloatArray
-            val vocabN: Int
-            val nextK: FloatArray
-            val nextV: FloatArray
-            val nextSeqLen: Int
-            try {
-                fun add(t: OnnxTensor): OnnxTensor { stepTensors.add(t); return t }
-                val feeds = HashMap<String, OnnxTensor>(10)
-                feeds["is_step"] = add(OnnxTensor.createTensor(env, true))
-                feeds["dec_comp"] = add(OnnxTensor.createTensor(env, true))
-                feeds["slot_x"] = add(OnnxTensor.createTensor(env, FloatBuffer.wrap(slotX), longArrayOf(bCount.toLong(), slotHidden.toLong())))
-                feeds["prev"] = add(OnnxTensor.createTensor(env, LongBuffer.wrap(prevTokens), longArrayOf(bCount.toLong())))
-                feeds["pos"] = add(OnnxTensor.createTensor(env, LongBuffer.wrap(posArr), longArrayOf(bCount.toLong())))
-                val pShape = longArrayOf(decLayers.toLong(), bCount.toLong(), decHeads.toLong(), pastSeqLen.toLong(), decHeadDim.toLong())
-                feeds["dec_past_k"] = add(OnnxTensor.createTensor(env, FloatBuffer.wrap(pastK), pShape))
-                feeds["dec_past_v"] = add(OnnxTensor.createTensor(env, FloatBuffer.wrap(pastV), pShape))
-                feeds["dec_past_mask"] = add(createBoolTensor(pastMask, longArrayOf(bCount.toLong(), pastSeqLen.toLong())))
-                val cShape = longArrayOf(decLayers.toLong(), bCount.toLong(), decHeads.toLong(), crossSeqLen.toLong(), decHeadDim.toLong())
-                feeds["cross_k"] = add(OnnxTensor.createTensor(env, FloatBuffer.wrap(repCk), cShape))
-                feeds["cross_v"] = add(OnnxTensor.createTensor(env, FloatBuffer.wrap(repCv), cShape))
-                feeds["cross_mask"] = add(createBoolTensor(repCm, longArrayOf(bCount.toLong(), crossSeqLen.toLong())))
+            val feeds = HashMap<String, ZhiyiOrtSession.InputTensor>(11)
+            feeds["is_step"] = scalarBool(true)
+            feeds["dec_comp"] = scalarBool(true)
+            feeds["slot_x"] = floatTensor(slotX, longArrayOf(bCount.toLong(), slotHidden.toLong()))
+            feeds["prev"] = int64Tensor(prevTokens, longArrayOf(bCount.toLong()))
+            feeds["pos"] = int64Tensor(posArr, longArrayOf(bCount.toLong()))
+            val pShape = longArrayOf(decLayers.toLong(), bCount.toLong(), decHeads.toLong(), pastSeqLen.toLong(), decHeadDim.toLong())
+            feeds["dec_past_k"] = floatTensor(pastK, pShape)
+            feeds["dec_past_v"] = floatTensor(pastV, pShape)
+            feeds["dec_past_mask"] = boolTensor(pastMask, longArrayOf(bCount.toLong(), pastSeqLen.toLong()))
+            val cShape = longArrayOf(decLayers.toLong(), bCount.toLong(), decHeads.toLong(), crossSeqLen.toLong(), decHeadDim.toLong())
+            feeds["cross_k"] = floatTensor(repCk, cShape)
+            feeds["cross_v"] = floatTensor(repCv, cShape)
+            feeds["cross_mask"] = boolTensor(repCm, longArrayOf(bCount.toLong(), crossSeqLen.toLong()))
 
-                session.run(feeds, setOf("logits", "present_0", "present_1")).use { res ->
-                    val lgPair = readFloatTensor(res.get("logits").get() as OnnxTensor)
-                    val kPair = readFloatTensor(res.get("present_0").get() as OnnxTensor)
-                    val vPair = readFloatTensor(res.get("present_1").get() as OnnxTensor)
-                    logits = lgPair.first
-                    vocabN = lgPair.second.last().toInt()
-                    nextK = kPair.first
-                    nextV = vPair.first
-                    nextSeqLen = kPair.second[3].toInt()
-                }
-            } finally {
-                stepTensors.forEach { runCatching { it.close() } }
-            }
+            val res = session.run(feeds, listOf("logits", "present_0", "present_1"))
+            val lgPair = readFloatTensor(res.getValue("logits"))
+            val kPair = readFloatTensor(res.getValue("present_0"))
+            val vPair = readFloatTensor(res.getValue("present_1"))
+            val logits = lgPair.first
+            val vocabN = lgPair.second.last().toInt()
+            val nextK = kPair.first
+            val nextV = vPair.first
+            val nextSeqLen = kPair.second[3].toInt()
 
             cacheK = nextK
             cacheV = nextV
@@ -603,39 +561,27 @@ internal class ZhiyiLayaEngine private constructor(
 
         for (step in 0 until maxT) {
             val posArr = LongArray(n) { step.toLong() }
-            val stepTensors = ArrayList<OnnxTensor>(9)
-            val logits: FloatArray
-            val vocabN: Int
-            val nextK: FloatArray
-            val nextV: FloatArray
-            val nextSeqLen: Int
-            try {
-                fun add(t: OnnxTensor): OnnxTensor { stepTensors.add(t); return t }
-                val feeds = HashMap<String, OnnxTensor>(9)
-                feeds["is_step"] = add(OnnxTensor.createTensor(env, true))
-                feeds["prev"] = add(OnnxTensor.createTensor(env, LongBuffer.wrap(prev), longArrayOf(n.toLong())))
-                feeds["pos"] = add(OnnxTensor.createTensor(env, LongBuffer.wrap(posArr), longArrayOf(n.toLong())))
-                val pShape = longArrayOf(decLayers.toLong(), n.toLong(), decHeads.toLong(), pastSeqLen.toLong(), decHeadDim.toLong())
-                feeds["dec_past_k"] = add(OnnxTensor.createTensor(env, FloatBuffer.wrap(pastK), pShape))
-                feeds["dec_past_v"] = add(OnnxTensor.createTensor(env, FloatBuffer.wrap(pastV), pShape))
-                feeds["dec_past_mask"] = add(createBoolTensor(pastMask, longArrayOf(n.toLong(), pastSeqLen.toLong())))
-                feeds["cross_k"] = add(OnnxTensor.createTensor(env, FloatBuffer.wrap(repCk), cShape))
-                feeds["cross_v"] = add(OnnxTensor.createTensor(env, FloatBuffer.wrap(repCv), cShape))
-                feeds["cross_mask"] = add(createBoolTensor(repCm, longArrayOf(n.toLong(), crossSeqLen.toLong())))
+            val feeds = HashMap<String, ZhiyiOrtSession.InputTensor>(9)
+            feeds["is_step"] = scalarBool(true)
+            feeds["prev"] = int64Tensor(prev, longArrayOf(n.toLong()))
+            feeds["pos"] = int64Tensor(posArr, longArrayOf(n.toLong()))
+            val pShape = longArrayOf(decLayers.toLong(), n.toLong(), decHeads.toLong(), pastSeqLen.toLong(), decHeadDim.toLong())
+            feeds["dec_past_k"] = floatTensor(pastK, pShape)
+            feeds["dec_past_v"] = floatTensor(pastV, pShape)
+            feeds["dec_past_mask"] = boolTensor(pastMask, longArrayOf(n.toLong(), pastSeqLen.toLong()))
+            feeds["cross_k"] = floatTensor(repCk, cShape)
+            feeds["cross_v"] = floatTensor(repCv, cShape)
+            feeds["cross_mask"] = boolTensor(repCm, longArrayOf(n.toLong(), crossSeqLen.toLong()))
 
-                session.run(feeds, setOf("logits", "present_0", "present_1")).use { res ->
-                    val lgPair = readFloatTensor(res.get("logits").get() as OnnxTensor)
-                    val kPair = readFloatTensor(res.get("present_0").get() as OnnxTensor)
-                    val vPair = readFloatTensor(res.get("present_1").get() as OnnxTensor)
-                    logits = lgPair.first
-                    vocabN = lgPair.second.last().toInt()
-                    nextK = kPair.first
-                    nextV = vPair.first
-                    nextSeqLen = kPair.second[3].toInt()
-                }
-            } finally {
-                stepTensors.forEach { runCatching { it.close() } }
-            }
+            val res = session.run(feeds, listOf("logits", "present_0", "present_1"))
+            val lgPair = readFloatTensor(res.getValue("logits"))
+            val kPair = readFloatTensor(res.getValue("present_0"))
+            val vPair = readFloatTensor(res.getValue("present_1"))
+            val logits = lgPair.first
+            val vocabN = lgPair.second.last().toInt()
+            val nextK = kPair.first
+            val nextV = vPair.first
+            val nextSeqLen = kPair.second[3].toInt()
 
             pastK = nextK
             pastV = nextV
@@ -673,25 +619,23 @@ internal class ZhiyiLayaEngine private constructor(
         return totals
     }
 
-    private fun createBoolTensor(data: BooleanArray, shape: LongArray): OnnxTensor {
-        val bytes = ByteArray(data.size) { if (data[it]) 1.toByte() else 0.toByte() }
-        return OnnxTensor.createTensor(env, ByteBuffer.wrap(bytes), shape, OnnxJavaType.BOOL)
-    }
+    private fun scalarBool(value: Boolean): ZhiyiOrtSession.InputTensor =
+        ZhiyiOrtSession.InputTensor.Bool(booleanArrayOf(value), LongArray(0))
 
-    private fun readFloatTensor(tensor: OnnxTensor): Pair<FloatArray, LongArray> {
-        val shape = tensor.info.shape
-        val buf = tensor.floatBuffer
-        val out = FloatArray(buf.remaining())
-        buf.get(out)
-        return out to shape
-    }
+    private fun boolTensor(data: BooleanArray, shape: LongArray): ZhiyiOrtSession.InputTensor =
+        ZhiyiOrtSession.InputTensor.Bool(data, shape)
 
-    private fun readBoolTensor(tensor: OnnxTensor): Pair<BooleanArray, LongArray> {
-        val shape = tensor.info.shape
-        val buf = tensor.byteBuffer
-        val out = BooleanArray(buf.remaining()) { buf.get().toInt() != 0 }
-        return out to shape
-    }
+    private fun int64Tensor(data: LongArray, shape: LongArray): ZhiyiOrtSession.InputTensor =
+        ZhiyiOrtSession.InputTensor.Int64(data, shape)
+
+    private fun floatTensor(data: FloatArray, shape: LongArray): ZhiyiOrtSession.InputTensor =
+        ZhiyiOrtSession.InputTensor.Float32(data, shape)
+
+    private fun readFloatTensor(tensor: ZhiyiOrtSession.OutputTensor): Pair<FloatArray, LongArray> =
+        (tensor.floats ?: FloatArray(0)) to tensor.shape
+
+    private fun readBoolTensor(tensor: ZhiyiOrtSession.OutputTensor): Pair<BooleanArray, LongArray> =
+        (tensor.bools ?: BooleanArray(0)) to tensor.shape
 
     fun close() {
         synchronized(lock) {
@@ -852,22 +796,14 @@ internal class ZhiyiLayaEngine private constructor(
                     }
                 }
 
-                val env = OrtEnvironment.getEnvironment()
                 val threads = Runtime.getRuntime().availableProcessors().coerceIn(2, 4)
-                val session = OrtSession.SessionOptions().use { opts ->
-                    opts.setIntraOpNumThreads(threads)
-                    opts.setInterOpNumThreads(1)
-                    opts.setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
-                    opts.setSessionLogLevel(OrtLoggingLevel.ORT_LOGGING_LEVEL_ERROR)
-                    runCatching { opts.addConfigEntry("session.intra_op.allow_spinning", "0") }
-                    env.createSession(onnxFile.absolutePath, opts)
-                }
+                val session = ZhiyiOrtSession.open(onnxFile.absolutePath, threads)
+                    ?: return null
 
                 val ctxLimit = ZhiyiModelCatalog.contextTokenLimit(modelId)
                 Log.i(TAG, "Loaded Zhiyi Laya model=$modelId ctx=$ctxLimit threads=$threads outputs=${session.outputNames}")
                 ZhiyiLayaEngine(
                     modelId = modelId,
-                    env = env,
                     session = session,
                     tok = tok,
                     ctok = ctok,

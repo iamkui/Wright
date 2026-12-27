@@ -5986,6 +5986,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
             val app = applicationContext
             serviceScope.launch(Dispatchers.IO) { com.kingzcheung.xime.handwriting.HandwritingEngine.warmUp(app) }
         }
+        zhiyiContextCoordinator.preloadIfEnabled()
         // 要弹出了：先恢复界面，这次输入框的状态变化马上重组，弹出的第一帧就是新的。
         // 窗口没跟着显示（少见）就过一会儿再静下来。
         wakeHiddenKeyboard()

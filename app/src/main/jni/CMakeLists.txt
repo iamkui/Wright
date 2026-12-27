@@ -194,6 +194,7 @@ target_link_libraries(onnx_env
 
 add_library(onnx_jni SHARED
     onnx_jni.cc
+    zhiyi_ort_jni.cc
 )
 
 target_include_directories(onnx_jni PRIVATE

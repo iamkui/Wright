@@ -189,6 +189,7 @@ class InferenceService : Service() {
     }
 
     private fun loadZhiyiModel(modelId: String, onnxPath: String, modelDirPath: String): Boolean {
+        if (!loadOnnxLibs()) return false
         synchronized(zhiyiLock) {
             val current = zhiyiEngine
             if (current != null && current.modelId == modelId) return true

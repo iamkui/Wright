@@ -17,6 +17,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /**
@@ -35,6 +37,7 @@ internal class ZhiyiContextCoordinator(private val service: XimeInputMethodServi
 
     @Volatile
     private var loadedModelId: String? = null
+    private val loadMutex = Mutex()
     private var activeJob: Job? = null
 
     /** 当有新的一帧组合态上屏到候选栏后调用（主线程调用，立即返回）。 */
@@ -113,6 +116,18 @@ internal class ZhiyiContextCoordinator(private val service: XimeInputMethodServi
         activeJob = null
     }
 
+    /** 键盘弹出时提前在后台预加载知意模型，避免首词输入等待冷启动加载。 */
+    fun preloadIfEnabled() {
+        if (!ZhiyiModelCatalog.isAnyFeatureEnabled(service)) return
+        if (service.isSecretEditor() || SettingsPreferences.isIncognito(service)) return
+        val installed = ZhiyiModelCatalog.resolveInstalled(service) ?: return
+        val (modelId, onnxFile, modelDir) = installed
+        if (loadedModelId == modelId && client.isBound()) return
+        scope.launch {
+            ensureModelLoaded(modelId, onnxFile.absolutePath, modelDir.absolutePath)
+        }
+    }
+
     /** 键盘隐藏一段时间后由服务释放 `:inference` 中的知意模型，降低常驻内存。 */
     fun releaseWhileHidden() {
         cancelPending()
@@ -142,16 +157,17 @@ internal class ZhiyiContextCoordinator(private val service: XimeInputMethodServi
         scope.cancel()
     }
 
-    private suspend fun ensureModelLoaded(modelId: String, onnxPath: String, modelDirPath: String): Boolean {
-        if (!client.ensureBound()) return false
-        if (loadedModelId == modelId && client.isModelLoaded(modelId)) return true
-        val ok = client.loadModel(modelId, onnxPath, modelDirPath)
-        if (ok) {
-            loadedModelId = modelId
-            FileLogger.i(TAG, "Loaded Zhiyi model=$modelId")
+    private suspend fun ensureModelLoaded(modelId: String, onnxPath: String, modelDirPath: String): Boolean =
+        loadMutex.withLock {
+            if (!client.ensureBound()) return@withLock false
+            if (loadedModelId == modelId && client.isModelLoaded(modelId)) return@withLock true
+            val ok = client.loadModel(modelId, onnxPath, modelDirPath)
+            if (ok) {
+                loadedModelId = modelId
+                FileLogger.i(TAG, "Loaded Zhiyi model=$modelId")
+            }
+            ok
         }
-        return ok
-    }
 
     private suspend fun runRankPass(
         modelId: String,
@@ -166,18 +182,22 @@ internal class ZhiyiContextCoordinator(private val service: XimeInputMethodServi
         val targetLen = cjkLength(first)
         if (targetLen <= 0) return
 
-        // 只在同字长的完整候选之间挑首选，避免把单字/半截词错提到整词前面
+        // 只在不少于首选字长的完整候选之间挑首选，避免把单字/半截词错提到整词前面；
+        // 同时保留如 xianshi -> 西安市 (3字) 与 显示 (2字) 这类同音不同切分的完整词。
         val pool = ArrayList<String>(MAX_RANK_CANDIDATES)
         val seen = HashSet<String>()
         for (c in candidates) {
             if (pool.size >= MAX_RANK_CANDIDATES) break
-            if (cjkLength(c) == targetLen && seen.add(c)) {
+            if (cjkLength(c) >= targetLen && seen.add(c)) {
                 pool.add(c)
             }
         }
         if (pool.size < 2) return
 
-        val scored = client.zhiyiChoose(modelId, leftContext, syllables, pool)
+        // 若候选词字长与音节切分数不一致（例如 xianshi -> 显示(2字) 与 西安市(3字) 混排），
+        // 不再传入固定 2 槽位的 syllables，避免模型槽位长度偏置把 3 字词压低。
+        val rankSyllables = if (pool.any { cjkLength(it) != syllables.size }) emptyList() else syllables
+        val scored = client.zhiyiChoose(modelId, leftContext, rankSyllables, pool)
         if (scored.size < 2) return
 
         val (bestCand, bestScore) = scored.first()

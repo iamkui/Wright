@@ -480,9 +480,19 @@ internal class ImeSessionController(private val service: XimeInputMethodService)
             candidateActions = if (isT9Schema) {
                 if (service.t9PartialSegments.isEmpty() && t9FilteredTexts.size == bar.texts.size &&
                     displayCandidates.size == bar.actions.size) bar.actions else emptyList()
-            } else bar.actions
+            } else bar.actions,
+            zhiyiRecommendedText = null,
         )
         service.uiState.value = service.uiState.value.copy(isAsciiMode = isAsciiMode)
+        service.zhiyiContextCoordinator.onCompositionApplied(
+            engineRevision = result.engineRevision,
+            inputText = result.inputText,
+            preeditText = displayText,
+            candidates = displayCandidates,
+            comments = displayComments,
+            isAsciiMode = isAsciiMode,
+            hasPrevPage = result.hasPrevPage,
+        )
         scheduleWordsFixes(result.inputText, isAsciiMode, result.hasPrevPage)
         // 展开态时刷新跨页全量候选并重置页码（编码已变化）
         scheduleOmission(isAsciiMode)
