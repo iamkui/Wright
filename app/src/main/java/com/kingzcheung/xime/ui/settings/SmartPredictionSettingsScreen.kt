@@ -24,6 +24,7 @@ import androidx.compose.material.icons.outlined.Build
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.CloudDownload
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.VisibilityOff
@@ -111,6 +112,10 @@ fun SmartPredictionSettingsContent(
         ) {
             item {
                 PredictionSwitches(uiState.isEnabled, uiState.isLoading, viewModel::setEnabled)
+            }
+
+            item {
+                ZhiyiContextModelSection()
             }
 
             if (uiState.isEnabled) {
@@ -228,6 +233,134 @@ fun SmartPredictionSettingsContent(
                 )
             }
         }
+    }
+}
+
+@Composable
+internal fun ZhiyiContextModelSection() {
+    val context = LocalContext.current
+    val modelVm: com.kingzcheung.xime.viewmodel.ModelManagementViewModel = viewModel()
+    val modelState by modelVm.uiState.collectAsStateWithLifecycle()
+
+    var selectedId by remember { mutableStateOf(com.kingzcheung.xime.zhiyi.ZhiyiModelCatalog.selectedModelId(context)) }
+    var rankEnabled by remember { mutableStateOf(com.kingzcheung.xime.zhiyi.ZhiyiModelCatalog.isRankEnabled(context)) }
+    var composeEnabled by remember { mutableStateOf(com.kingzcheung.xime.zhiyi.ZhiyiModelCatalog.isComposeEnabled(context)) }
+
+    val activeItem = modelState.models.firstOrNull { it.model.id == selectedId }
+    val installedAny = modelState.models.any { it.model.id in com.kingzcheung.xime.zhiyi.ZhiyiModelCatalog.ALL_MODEL_IDS && it.isDownloaded }
+    val downloadState = activeItem?.downloadState ?: com.kingzcheung.xime.model.ModelDownloadState.Idle
+
+    Column {
+        SettingsSection(title = "知意上文模型（扩展）") {
+            SettingsChoiceRow(
+                title = "模型规格",
+                detail = if (selectedId == com.kingzcheung.xime.zhiyi.ZhiyiModelCatalog.MODEL_FEATHER)
+                    "标准版 E25M（约 38 MB，读 128 字长上文，准确度更高）"
+                else
+                    "轻量版 E15M（约 17 MB，4-bit 手机优化，读 32 字上文，更省内存）",
+                searchKey = "知意上文模型",
+            ) {
+                SettingsSegmented(
+                    options = com.kingzcheung.xime.zhiyi.ZhiyiModelCatalog.ALL_MODEL_IDS,
+                    selected = selectedId,
+                    label = { id ->
+                        if (id == com.kingzcheung.xime.zhiyi.ZhiyiModelCatalog.MODEL_FEATHER) "标准版 E25M" else "轻量版 E15M"
+                    },
+                    tag = "zhiyi-model-tier",
+                    key = { it },
+                ) { id ->
+                    selectedId = id
+                    com.kingzcheung.xime.zhiyi.ZhiyiModelCatalog.setSelectedModelId(context, id)
+                }
+            }
+            HorizontalDivider(
+                modifier = Modifier.padding(start = 16.dp),
+                thickness = 0.5.dp,
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+            )
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            text = when {
+                                activeItem?.isDownloaded == true -> "当前规格已下载，可离线运行"
+                                downloadState is com.kingzcheung.xime.model.ModelDownloadState.Downloading ->
+                                    "正在下载 ${(downloadState.progress * 100).toInt().coerceIn(0, 100)}%"
+                                downloadState is com.kingzcheung.xime.model.ModelDownloadState.Error ->
+                                    "下载失败：${downloadState.message}"
+                                else -> "尚未下载（不下载不占体积与内存）"
+                            },
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = if (downloadState is com.kingzcheung.xime.model.ModelDownloadState.Error)
+                                MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    when {
+                        downloadState is com.kingzcheung.xime.model.ModelDownloadState.Downloading -> {
+                            OutlinedButton(onClick = {}, enabled = false) {
+                                Text("下载中")
+                            }
+                        }
+                        activeItem?.isDownloaded == true -> {
+                            OutlinedButton(onClick = { modelVm.deleteModel(selectedId) }) {
+                                Icon(Icons.Outlined.Delete, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("删除")
+                            }
+                        }
+                        else -> {
+                            Button(onClick = { modelVm.downloadModel(selectedId) }) {
+                                Icon(Icons.Outlined.CloudDownload, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("下载")
+                            }
+                        }
+                    }
+                }
+                if (downloadState is com.kingzcheung.xime.model.ModelDownloadState.Downloading) {
+                    LinearProgressIndicator(
+                        progress = { downloadState.progress.coerceIn(0f, 1f) },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
+            HorizontalDivider(
+                modifier = Modifier.padding(start = 16.dp),
+                thickness = 0.5.dp,
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+            )
+            SettingsToggleItem(
+                icon = Icons.Outlined.AutoAwesome,
+                title = "结合上文挑首选",
+                subtitle = "读取光标前文字重排候选词，把更合语境的词推到首位并标 ✦（密码框与无痕模式不触发）",
+                checked = rankEnabled,
+                onCheckedChange = {
+                    rankEnabled = it
+                    com.kingzcheung.xime.zhiyi.ZhiyiModelCatalog.setRankEnabled(context, it)
+                },
+                lockMessage = if (!installedAny) "请先下载上方知意上文模型" else null,
+            )
+            HorizontalDivider(
+                modifier = Modifier.padding(start = 16.dp),
+                thickness = 0.5.dp,
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+            )
+            SettingsToggleItem(
+                icon = Icons.Outlined.AutoAwesome,
+                title = "按拼音生成整句",
+                subtitle = "连续输入 3 个及以上拼音音节并稍作停顿后，结合上文生成整句候选（支持全拼、自然码双拼与 18 键）",
+                checked = composeEnabled,
+                onCheckedChange = {
+                    composeEnabled = it
+                    com.kingzcheung.xime.zhiyi.ZhiyiModelCatalog.setComposeEnabled(context, it)
+                },
+                lockMessage = if (!installedAny) "请先下载上方知意上文模型" else null,
+            )
+        }
+        SettingsNote("模型来自开源项目知意输入法（Zhiyi IME，Apache-2.0），全程在独立进程本机离线推理，不上传输入内容。")
     }
 }
 

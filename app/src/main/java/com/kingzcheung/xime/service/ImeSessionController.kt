@@ -313,11 +313,21 @@ internal class ImeSessionController(private val service: XimeInputMethodService)
             hasPrevPage = hasPrevPage,
             hasExpandedExtras = bar.hasExpandedExtras,
             // 候选词变换映射（全键盘 pluginActions / T9 平行 actions；过滤仅展开项后保留真实引擎序号）
-            candidateActions = if (isT9Schema) t9CandidateActions else bar.actions
+            candidateActions = if (isT9Schema) t9CandidateActions else bar.actions,
+            zhiyiRecommendedText = null,
         )
         if (isAsciiMode != service.uiState.value.isAsciiMode) {
             FileLogger.i(XimeInputMethodService.TAG, "applyComposition: ascii ${service.uiState.value.isAsciiMode}->$isAsciiMode")
         }
+        service.zhiyiContextCoordinator.onCompositionApplied(
+            engineRevision = composition.engineRevision,
+            inputText = inputText,
+            preeditText = displayText,
+            candidates = displayCandidates,
+            comments = displayComments,
+            isAsciiMode = isAsciiMode,
+            hasPrevPage = hasPrevPage,
+        )
         scheduleWordsFixes(inputText, isAsciiMode, hasPrevPage)
         // 展开态时刷新跨页全量候选并重置页码（编码已变化）
         scheduleOmission(isAsciiMode)

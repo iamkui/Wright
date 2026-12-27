@@ -69,6 +69,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
@@ -1890,6 +1891,9 @@ internal fun candidateTwoLineTextStyle(primary: TextStyle, fontSize: androidx.co
 /** 当前候选中用户以前打过的词（按文字），由键盘根部提供。 */
 internal val LocalLearnedCandidates = androidx.compose.runtime.compositionLocalOf<Set<String>> { emptySet() }
 
+/** 知意 Laya 扩展模型推荐的首选词（文字匹配且处于首选时画 `✦` 标记），由键盘根部提供。 */
+internal val LocalZhiyiRecommendedCandidate = androidx.compose.runtime.compositionLocalOf<String?> { null }
+
 /** 「学习标记」选了笔：学过的词画小铅笔；否则画小圆点（默认）。 */
 internal val LocalLearnedMarkPen = androidx.compose.runtime.compositionLocalOf { false }
 internal val LocalCorrectedCandidates = androidx.compose.runtime.compositionLocalOf<Map<String, String>> { emptyMap() }
@@ -2073,6 +2077,15 @@ fun CandidateItem(
             .padding(horizontal = horizontalPadding, vertical = CANDIDATE_ITEM_VERTICAL_PADDING),
         verticalAlignment = Alignment.CenterVertically
     ) {
+        val zhiyiStar = index == 0 && text.isNotEmpty() && text == LocalZhiyiRecommendedCandidate.current
+        if (zhiyiStar) {
+            Icon(
+                imageVector = Icons.Outlined.AutoAwesome,
+                contentDescription = "知意上文推荐",
+                tint = accentColor,
+                modifier = Modifier.padding(end = 3.dp).size(12.dp).testTag("candidate-zhiyi-star"),
+            )
+        }
         val textSize = fit?.fontSize ?: fontSize
         val twoLineWidth = fit?.takeIf { it.twoLines }?.textWidth
         val weight = if (isSelected) LocalSelectedCandidateWeight.current else FontWeight.Normal

@@ -346,6 +346,7 @@ internal class ImeTextCommit(private val service: XimeInputMethodService) {
             englishDelivered = candidates.pendingEnglishText.isNotEmpty(),
             japanesePreview = service.japaneseInputController.conversionPreview()) {
             if (action?.isPluginCandidate == true && !t9) action.commitText
+            else if (action != null && action.engineIndex > 0 && !t9) candidates.candidates.firstOrNull().orEmpty().ifEmpty { engine.conversionPreview().ifEmpty { input } }
             else engine.conversionPreview().ifEmpty { input }
         }
         val text = prefix + literal

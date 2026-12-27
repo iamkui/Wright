@@ -438,6 +438,9 @@ internal val SettingsSearchIndex: List<SettingsSearchEntry> = run {
         SettingsSearchEntry("自动记录错词", "$dictionary › 错词反馈", SettingsRoutes.TypoReport, "自动记录输入错误 打错 记录 自动记录 错句 反馈 上传 关闭记录"),
         // 智能 › 智能联想
         SettingsSearchEntry("中文上屏联想", prediction, SettingsRoutes.SmartPrediction, "启用智能联想 联想 开关 预测 基础联想 中文接续 下一词"),
+        SettingsSearchEntry("知意上文模型", prediction, SettingsRoutes.SmartPrediction, "知意 zhiyi laya 扩展模型 上文 结合上文 挑首选 整句 生成整句 E15M E25M", section = "知意上文模型（扩展）"),
+        SettingsSearchEntry("结合上文挑首选", prediction, SettingsRoutes.SmartPrediction, "知意 上文 重排 首选 语境 星标", section = "知意上文模型（扩展）"),
+        SettingsSearchEntry("按拼音生成整句", prediction, SettingsRoutes.SmartPrediction, "知意 整句 拼音 生成整句 组句", section = "知意上文模型（扩展）"),
         SettingsSearchEntry("空格上屏联想候选", prediction, SettingsRoutes.SmartPrediction, "空格 联想 上屏", section = "功能开关"),
         SettingsSearchEntry("退格直接删字", gestures, gesturePage, "退格 删除 删除键 删字 联想 收起联想 按两下 清空 正文 上滑 下滑 滑动清空时跳过联想 跳过联想", section = "删除键"),
         SettingsSearchEntry("删字后给同音字", gestures, gesturePage, "退格 删除 删除键 删错 恢复 撤销 同音字 纠错", section = "删除键"),

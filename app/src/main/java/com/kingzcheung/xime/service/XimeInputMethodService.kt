@@ -1329,6 +1329,9 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
 
     internal val schemaController = ImeSchemaController(this)
 
+    /** 知意 Laya 上文挑首选与拼音整句生成扩展模型协调器（仅在已下载且开启时运行）。 */
+    internal val zhiyiContextCoordinator by lazy { com.kingzcheung.xime.zhiyi.ZhiyiContextCoordinator(this) }
+
     /** 浮条下用实体键盘打字时，合并键布局换成同方案的 26 键方案（他 12-17）。 */
     internal val hardwareLetterSchema = HardwareLetterSchemaSwitch(this)
 
@@ -6715,9 +6718,10 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         mainHandler.postDelayed(releaseHandwritingWhileHidden, HANDWRITING_RELEASE_DELAY_MS)
     }
 
-    /** 键盘收起一段时间仍没弹出：卸载手写模型；见 [onFinishInputView]。 */
+    /** 键盘收起一段时间仍没弹出：卸载手写与知意扩展模型；见 [onFinishInputView]。 */
     private val releaseHandwritingWhileHidden = Runnable {
         com.kingzcheung.xime.handwriting.HandwritingEngine.release()
+        zhiyiContextCoordinator.releaseWhileHidden()
     }
 
     /** 键盘收起后真正拆掉玻璃模糊窗口；见 [onWindowHidden]。 */
@@ -7552,6 +7556,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         AssociationManager.release()
         voiceRecognitionHandler.release()
         com.kingzcheung.xime.handwriting.HandwritingEngine.release()
+        zhiyiContextCoordinator.destroy()
         // ExtensionManager 为进程级单例（在 Application.onCreate 初始化），不随 IME Service 销毁释放，
         // 避免系统重建输入法服务后插件表情订阅永久失效。
         com.kingzcheung.xime.association.NativeOnnxEngine.releaseSharedEnv()

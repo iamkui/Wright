@@ -172,4 +172,63 @@ class InferenceClient(context: Context) {
             input
         }
     }
+
+    /** 知意 Laya：结合上文对候选词打分重排。 */
+    suspend fun zhiyiChoose(
+        modelId: String,
+        context: String,
+        syllables: List<String>,
+        candidates: List<String>,
+    ): List<Pair<String, Float>> = withContext(Dispatchers.IO) {
+        try {
+            val raw = requireService().zhiyiChoose(
+                modelId,
+                context,
+                syllables.toTypedArray(),
+                candidates.toTypedArray(),
+            )
+            val out = ArrayList<Pair<String, Float>>(raw.size / 2)
+            for (i in raw.indices step 2) {
+                val cand = raw.getOrNull(i) ?: continue
+                val score = raw.getOrNull(i + 1)?.toFloatOrNull() ?: continue
+                out.add(cand to score)
+            }
+            out
+        } catch (e: DeadObjectException) {
+            invalidateBinding()
+            FileLogger.w(TAG, "zhiyiChoose failed: service died")
+            emptyList()
+        } catch (e: Exception) {
+            FileLogger.w(TAG, "zhiyiChoose failed: ${e.message}")
+            emptyList()
+        }
+    }
+
+    /** 知意 Laya：按拼音结合上文生成整句。 */
+    suspend fun zhiyiCompose(
+        modelId: String,
+        context: String,
+        units: List<Pair<String, String>>,
+        topK: Int = 3,
+    ): List<Pair<String, Float>> = withContext(Dispatchers.IO) {
+        try {
+            val kinds = Array(units.size) { units[it].first }
+            val texts = Array(units.size) { units[it].second }
+            val raw = requireService().zhiyiCompose(modelId, context, kinds, texts, topK)
+            val out = ArrayList<Pair<String, Float>>(raw.size / 2)
+            for (i in raw.indices step 2) {
+                val sentence = raw.getOrNull(i) ?: continue
+                val score = raw.getOrNull(i + 1)?.toFloatOrNull() ?: continue
+                out.add(sentence to score)
+            }
+            out
+        } catch (e: DeadObjectException) {
+            invalidateBinding()
+            FileLogger.w(TAG, "zhiyiCompose failed: service died")
+            emptyList()
+        } catch (e: Exception) {
+            FileLogger.w(TAG, "zhiyiCompose failed: ${e.message}")
+            emptyList()
+        }
+    }
 }

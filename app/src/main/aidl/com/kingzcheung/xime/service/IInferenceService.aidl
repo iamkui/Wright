@@ -19,4 +19,10 @@ interface IInferenceService {
     /** 手写模型的原始输出：概率最高的 n 类，不按汉字过滤，返回交替 [字, 类序号, 概率, …]。
         英文从中取字母，日语假名把它当特征比对模板。 */
     List<String> recognizeHandwritingRaw(String modelId, in float[] points, in int[] strokePointCounts, int n);
+
+    /** 知意 Laya 结合上文挑首选：返回按分数降序交替的 [cand, score, ...] */
+    List<String> zhiyiChoose(String modelId, String context, in String[] syllables, in String[] candidates);
+
+    /** 知意 Laya 按拼音结合上文生成整句：返回按分数降序交替的 [sentence, score, ...] */
+    List<String> zhiyiCompose(String modelId, String context, in String[] unitKinds, in String[] unitTexts, int topK);
 }

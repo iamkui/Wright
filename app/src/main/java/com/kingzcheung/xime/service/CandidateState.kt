@@ -33,6 +33,8 @@ data class CandidateState(
     val learnedCandidates: Set<String> = emptySet(),
     /** 当前引擎候选中纠错来的词（按文字）→ 引擎给的逐音节纠正，候选旁标出怎么改的。 */
     val correctedCandidates: Map<String, String> = emptyMap(),
+    /** 知意 Laya 扩展模型推荐的首选词（显示 `✦` 标记）；null 表示未介入。 */
+    val zhiyiRecommendedText: String? = null,
     /** 跨页全量候选（仅候选展开态时由服务层填充，供本地分页与单字筛选）。
      *  空列表 = 未填充或引擎无候选。全局索引用于 selectCandidateByGlobalIndex。 */
     val expandedCandidates: List<RimeCandidate> = emptyList(),

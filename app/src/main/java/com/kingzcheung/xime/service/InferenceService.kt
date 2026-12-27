@@ -10,6 +10,8 @@ import com.kingzcheung.xime.association.NativeOnnxEngine
 import com.kingzcheung.xime.handwriting.HandwritingInference
 import com.kingzcheung.xime.handwriting.HandwritingNativeEngine
 import com.kingzcheung.xime.handwriting.HanziRareTemplates
+import com.kingzcheung.xime.zhiyi.ZhiyiLayaEngine
+import com.kingzcheung.xime.zhiyi.ZhiyiModelCatalog
 import java.io.File
 
 class InferenceService : Service() {
@@ -20,13 +22,17 @@ class InferenceService : Service() {
     }
 
     private var onnxLibsLoaded = false
+    private val zhiyiLock = Any()
+    @Volatile
+    private var zhiyiEngine: ZhiyiLayaEngine? = null
 
     private val binder = object : IInferenceService.Stub() {
 
         override fun loadModel(modelId: String, modelPath: String, extraPath: String): Boolean {
             return try {
-                when (modelId) {
-                    MODEL_HANDWRITING -> loadHandwritingModel(modelPath, extraPath)
+                when {
+                    modelId == MODEL_HANDWRITING -> loadHandwritingModel(modelPath, extraPath)
+                    ZhiyiModelCatalog.isZhiyiModelId(modelId) -> loadZhiyiModel(modelId, modelPath, extraPath)
                     else -> {
                         Log.e(TAG, "Unknown modelId: $modelId")
                         false
@@ -40,11 +46,12 @@ class InferenceService : Service() {
 
         override fun unloadModel(modelId: String) {
             try {
-                when (modelId) {
-                    MODEL_HANDWRITING -> {
+                when {
+                    modelId == MODEL_HANDWRITING -> {
                         HandwritingNativeEngine.release()
                         HandwritingInference.clearChars()
                     }
+                    ZhiyiModelCatalog.isZhiyiModelId(modelId) -> unloadZhiyiModel(modelId)
                 }
             } catch (e: Exception) {
                 Log.e(TAG, "unloadModel($modelId) failed", e)
@@ -53,8 +60,9 @@ class InferenceService : Service() {
 
         override fun isModelLoaded(modelId: String): Boolean {
             return try {
-                when (modelId) {
-                    MODEL_HANDWRITING -> HandwritingNativeEngine.isInitialized()
+                when {
+                    modelId == MODEL_HANDWRITING -> HandwritingNativeEngine.isInitialized()
+                    ZhiyiModelCatalog.isZhiyiModelId(modelId) -> zhiyiEngine?.modelId == modelId
                     else -> false
                 }
             } catch (e: Exception) {
@@ -90,6 +98,51 @@ class InferenceService : Service() {
                 result.add(ch); result.add(idx.toString()); result.add(score.toString())
             }
             return result
+        }
+
+        override fun zhiyiChoose(
+            modelId: String,
+            context: String,
+            syllables: Array<String>,
+            candidates: Array<String>,
+        ): MutableList<String> {
+            val engine = zhiyiEngine?.takeIf { it.modelId == modelId } ?: return mutableListOf()
+            return try {
+                val ranked = engine.choose(context, syllables.toList(), candidates.toList())
+                val out = ArrayList<String>(ranked.size * 2)
+                for ((cand, score) in ranked) {
+                    out.add(cand)
+                    out.add(score.toString())
+                }
+                out
+            } catch (e: Throwable) {
+                Log.w(TAG, "zhiyiChoose failed", e)
+                mutableListOf()
+            }
+        }
+
+        override fun zhiyiCompose(
+            modelId: String,
+            context: String,
+            unitKinds: Array<String>,
+            unitTexts: Array<String>,
+            topK: Int,
+        ): MutableList<String> {
+            val engine = zhiyiEngine?.takeIf { it.modelId == modelId } ?: return mutableListOf()
+            if (unitKinds.size != unitTexts.size || unitKinds.isEmpty()) return mutableListOf()
+            return try {
+                val units = List(unitKinds.size) { i -> unitKinds[i] to unitTexts[i] }
+                val sentences = engine.compose(context, units, topK = topK.coerceIn(1, 5))
+                val out = ArrayList<String>(sentences.size * 2)
+                for ((sent, score) in sentences) {
+                    out.add(sent)
+                    out.add(score.toString())
+                }
+                out
+            } catch (e: Throwable) {
+                Log.w(TAG, "zhiyiCompose failed", e)
+                mutableListOf()
+            }
         }
 
         override fun processAudioBytes(input: ByteArray, sampleRate: Int): ByteArray {
@@ -130,8 +183,31 @@ class InferenceService : Service() {
     override fun onBind(intent: Intent): IBinder = binder
 
     override fun onDestroy() {
+        unloadZhiyiModel(null)
         NativeOnnxEngine.releaseSharedEnv()
         super.onDestroy()
+    }
+
+    private fun loadZhiyiModel(modelId: String, onnxPath: String, modelDirPath: String): Boolean {
+        synchronized(zhiyiLock) {
+            val current = zhiyiEngine
+            if (current != null && current.modelId == modelId) return true
+            current?.close()
+            zhiyiEngine = null
+            val loaded = ZhiyiLayaEngine.load(modelId, onnxPath, modelDirPath)
+            zhiyiEngine = loaded
+            return loaded != null
+        }
+    }
+
+    private fun unloadZhiyiModel(modelId: String?) {
+        synchronized(zhiyiLock) {
+            val current = zhiyiEngine ?: return
+            if (modelId == null || current.modelId == modelId) {
+                current.close()
+                zhiyiEngine = null
+            }
+        }
     }
 
     private fun loadOnnxLibs(): Boolean {

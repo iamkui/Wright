@@ -2057,6 +2057,7 @@ fun KeyboardView(
             androidx.compose.runtime.CompositionLocalProvider(
                 LocalLearnedCandidates provides if (learnedMarkStyle != com.kingzcheung.xime.settings.LearnedMarkStyle.OFF)
                     cs.learnedCandidates else emptySet(),
+                LocalZhiyiRecommendedCandidate provides cs.zhiyiRecommendedText,
                 LocalLearnedMarkPen provides (learnedMarkStyle == com.kingzcheung.xime.settings.LearnedMarkStyle.PEN),
                 LocalCorrectedCandidates provides correctionMarks,
                 LocalPreeditLineCorrections provides if (lineCorrected) allCorrectionMarks else emptyMap(),
