@@ -10,6 +10,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.Notes
 import androidx.compose.material.icons.automirrored.outlined.VolumeUp
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
@@ -17,6 +18,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.LayoutCoordinates
@@ -782,9 +784,12 @@ internal fun ClipboardBoardView(
         }
 
         Column(Modifier.fillMaxSize()) {
-            if (showControls) Row(Modifier.fillMaxWidth().clipboardPanelExpandGesture()
-                .testTag("clipboard-controls").padding(horizontal = 6.dp, vertical = 2.dp),
-                verticalAlignment = Alignment.CenterVertically) {
+            val nowMs = remember(textItems) { System.currentTimeMillis() }
+            if (showControls) Box(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp)) {
+                Row(Modifier.fillMaxWidth().clipboardPanelExpandGesture()
+                    .clipboardKeycapSurface(corner = 12.dp)
+                    .testTag("clipboard-controls").padding(horizontal = 5.dp, vertical = 3.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
                 if (selecting) {
                     CompactClipboardAction(Icons.Outlined.Close, "退出多选", {
                         selecting = false
@@ -859,6 +864,7 @@ internal fun ClipboardBoardView(
                         moreAnchor = menuPosition(moreBounds[0], false); menu = !menu
                     }, "clipboard-more", modifier = Modifier.onGloballyPositioned { moreBounds[0] = it.boundsInRoot() })
                 }
+                }
             }
             BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().testTag("clipboard-records-region")
                 .onGloballyPositioned { recordsCoordinates[0] = it }
@@ -892,6 +898,7 @@ internal fun ClipboardBoardView(
                         masked = card is ClipboardCard.Text && card.item.sensitive && card.key !in revealed,
                         selecting = selecting, keyboardFocused = keyboard?.active == true && card.key == focused,
                         previewHeight = previewHeight,
+                        nowMs = nowMs,
                         // 记下的密码不拆；折起来的固定行、多选时不画。
                         onSnippet = (card as? ClipboardCard.Text)?.takeIf { !it.item.sensitive && !selecting && previewHeight == null }
                             ?.let { text -> onSelectPart?.let { select -> { part: String -> select(part, text.item.text) } } },
@@ -932,7 +939,7 @@ internal fun ClipboardBoardView(
                 else key(tab.key, searchQuery, listLayout, photoAccess, galleryPhotosEnabled) {
                     LazyVerticalStaggeredGrid(StaggeredGridCells.Fixed(columns), Modifier.fillMaxSize().testTag("clipboard-records"),
                     state = gridState,
-                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                     horizontalArrangement = Arrangement.spacedBy(6.dp), verticalItemSpacing = 6.dp) {
                     if (incognito) item(key = "incognito", span = StaggeredGridItemSpan.FullLine) {
                         ClipboardIncognitoNotice(onIncognitoOff)
@@ -1229,15 +1236,49 @@ private fun CompactClipboardFilter(label: String, isSelected: Boolean, onClick: 
             bringIntoView.bringIntoView()
         }
     }
-    Box(modifier.bringIntoViewRequester(bringIntoView).heightIn(min = PanelCategoryHeight).clip(RoundedCornerShape(6.dp))
-        .background(if (isSelected) frostedKeyColor(colors.secondaryContainer, colors.onSurface, glass) else Color.Transparent)
+    val selectedBg = if (glass.enabled) frostedKeyColor(colors.secondaryContainer, colors.onSurface, glass) else colors.onSurface
+    val selectedFg = if (glass.enabled) colors.onSecondaryContainer else colors.surface
+    Box(modifier.bringIntoViewRequester(bringIntoView).heightIn(min = PanelCategoryHeight).clip(RoundedCornerShape(8.dp))
+        .background(if (isSelected) selectedBg else Color.Transparent)
         .semantics { selected = isSelected }
         .clickable(role = Role.Tab) { feedback?.invoke(); onClick() }
-        .padding(horizontal = 6.dp, vertical = PanelCategoryVerticalPadding), contentAlignment = Alignment.Center) {
-        Text(label, color = if (isSelected) colors.onSecondaryContainer else colors.onSurfaceVariant,
-            fontSize = 13.sp, lineHeight = 18.sp, fontWeight = if (isSelected) FontWeight.Medium else FontWeight.Normal,
+        .padding(horizontal = 9.dp, vertical = PanelCategoryVerticalPadding), contentAlignment = Alignment.Center) {
+        Text(label, color = if (isSelected) selectedFg else colors.onSurfaceVariant,
+            fontSize = 12.5.sp, lineHeight = 18.sp, fontWeight = if (isSelected) FontWeight.Medium else FontWeight.Normal,
             maxLines = 1)
     }
+}
+
+private data class ClipboardTypeBadge(val icon: ImageVector, val label: String)
+
+private fun resolveClipboardTypeBadge(previewText: String, masked: Boolean): ClipboardTypeBadge = when {
+    masked -> ClipboardTypeBadge(Icons.Outlined.Lock, "密码")
+    clipboardTextMatches(previewText, ClipboardFilter.LINK) -> ClipboardTypeBadge(Icons.Outlined.Link, "链接")
+    clipboardTextMatches(previewText, ClipboardFilter.EMAIL) -> ClipboardTypeBadge(Icons.Outlined.Email, "邮箱")
+    clipboardTextMatches(previewText, ClipboardFilter.PHONE) -> ClipboardTypeBadge(Icons.Outlined.Phone, "电话")
+    clipboardTextMatches(previewText, ClipboardFilter.ADDRESS) -> ClipboardTypeBadge(Icons.Outlined.Place, "地址")
+    else -> ClipboardTypeBadge(Icons.AutoMirrored.Outlined.Notes, "文本")
+}
+
+private fun formatClipboardRelativeTime(timestampMs: Long, nowMs: Long): String {
+    if (timestampMs <= 0L) return ""
+    val diff = (nowMs - timestampMs).coerceAtLeast(0L)
+    return when {
+        diff < 60_000L -> "刚刚"
+        diff < 3_600_000L -> "${diff / 60_000L}分钟前"
+        diff < 86_400_000L -> "${diff / 3_600_000L}小时前"
+        diff < 7 * 86_400_000L -> "${diff / 86_400_000L}天前"
+        else -> {
+            val cal = java.util.Calendar.getInstance().apply { timeInMillis = timestampMs }
+            "${cal.get(java.util.Calendar.MONTH) + 1}/${cal.get(java.util.Calendar.DAY_OF_MONTH)}"
+        }
+    }
+}
+
+@Composable
+private fun clipboardPinAccentColor(): Color {
+    val dark = MaterialTheme.colorScheme.surface.luminance() < .5f
+    return if (dark) Color(0xFFE06B47) else Color(0xFFC84B28)
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -1249,29 +1290,21 @@ private fun ClipboardRecordCard(
     imageHeight: ClipboardImageHeight = ClipboardImageHeight.STANDARD, recordsHeightDp: Float = Float.MAX_VALUE,
     /** A kept password not asked to be shown: dots instead of its text (#95). */
     masked: Boolean = false,
+    nowMs: Long = 0L,
     /** 点记录下的一小块（他 12-13）；null 不画那一排。 */
     onSnippet: ((String) -> Unit)? = null,
     onClick: () -> Unit, onLongClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
-    val glass = LocalKeyboardInputPreferences.current.frostedGlass
     val feedback = LocalClipboardFeedback.current
     val highlighted = chosen || keyboardFocused
-    val shape = RoundedCornerShape(clipboardCardCorner(previewHeight == ClipboardPinnedRowHeight))
     val oneLine = previewHeight == ClipboardPinnedRowHeight
-    val liquid = com.kingzcheung.xime.ui.theme.LiquidGlass.surfacesOn()
+    val corner = clipboardCardCorner(oneLine)
+    val pinAccent = clipboardPinAccentColor()
     BoxWithConstraints(modifier.fillMaxWidth()
         .then(if (previewHeight != null) Modifier.height(previewHeight) else Modifier)
-        .clip(shape)
-        .background(frostedKeyColor(if (highlighted) colors.secondaryContainer else clipboardCardColor(),
-            colors.onSurface, glass))
-        // 黑白主题深色是纯黑底：卡片不铺灰，靠描边看出边界（与设置页卡片的 idleBorderAlpha 一致，#82）。
-        // 液态玻璃：没选中的卡片用按键同款细亮边代替淡描边；选中、键盘焦点的 2dp 强调色描边不变。
-        .then(if (!highlighted && liquid) Modifier.liquidGlassEdge(clipboardCardCorner(oneLine))
-            else Modifier.border(if (highlighted) 2.dp else .5.dp,
-                if (highlighted) colors.primary
-                else colors.onSurface.copy(alpha = if (colors.surface.isNearBlack()) idleBorderAlpha(colors.surface) else .08f), shape))
+        .clipboardKeycapSurface(corner = corner, highlighted = highlighted)
         .semantics { focused = keyboardFocused; if (selecting) selected = chosen }
         .testTag("clipboard-card:${card.key}")
         .combinedClickable(role = if (selecting) Role.Checkbox else Role.Button,
@@ -1280,6 +1313,14 @@ private fun ClipboardRecordCard(
         when (card) {
             is ClipboardCard.Text -> {
                 val text = card.item.text
+                val preview = remember(card.key, text, masked) {
+                    if (masked) com.kingzcheung.xime.clipboard.ClipboardLinkChoices.SENSITIVE_MASK
+                    else clipboardPreviewText(text)
+                }
+                val typeBadge = remember(card.key, preview, masked) { resolveClipboardTypeBadge(preview, masked) }
+                val relativeTime = remember(card.timestamp, nowMs) {
+                    if (nowMs > 0L) formatClipboardRelativeTime(card.timestamp, nowMs) else ""
+                }
                 // 只在要画时拆，放到后台线程（长的一条手机上可能要几毫秒），拆过的从缓存直接拿，卡片高度不跳。
                 val snippets by produceState(
                     if (onSnippet == null) emptyList() else com.kingzcheung.xime.clipboard.ClipboardSnippets.cached(text).orEmpty(),
@@ -1290,25 +1331,111 @@ private fun ClipboardRecordCard(
                                 com.kingzcheung.xime.clipboard.ClipboardSnippets.of(text)
                             }
                 }
-                Column(Modifier.align(Alignment.CenterStart).fillMaxWidth()) {
-                    Text(if (masked) com.kingzcheung.xime.clipboard.ClipboardLinkChoices.SENSITIVE_MASK
-                        else clipboardPreviewText(text),
-                        // A one-line record is as tall as a pinned row and its line sits in the middle; the old
-                        // 48dp floor left a strip under the text (user 10-30). Longer text grows the card.
-                        Modifier.fillMaxWidth()
-                            .heightIn(min = if (previewHeight == null && snippets.isEmpty()) ClipboardPinnedRowHeight else 0.dp)
-                            .wrapContentHeight(Alignment.CenterVertically)
-                            .padding(start = if (selecting || pinned) 28.dp else 8.dp,
-                                // 右下角「⋯」只让出 16dp（三个点画在最右边一窄条），一行记录照旧一行高（让 36dp 时 400dp 宽两列十个字就折成两行）。
-                                end = if (!selecting) 16.dp else if (pinned) 26.dp else 8.dp,
-                                top = if (oneLine) 0.dp else 8.dp,
-                                bottom = if (oneLine) 0.dp else if (snippets.isNotEmpty()) 4.dp else 8.dp),
-                        color = if (highlighted) colors.onSecondaryContainer else colors.onSurface,
-                        fontSize = 16.sp, lineHeight = 23.sp,
-                        maxLines = if (oneLine) 1 else if (previewHeight != null) 3 else maxLines,
-                        overflow = TextOverflow.Ellipsis)
-                    if (snippets.isNotEmpty() && onSnippet != null) ClipboardSnippetRow(snippets, card.key, onSnippet,
-                        Modifier.padding(start = if (pinned) 28.dp else 8.dp, end = 24.dp, bottom = 8.dp))
+                val contentColor = if (highlighted) colors.onSecondaryContainer else colors.onSurface
+                val metaColor = if (highlighted) colors.onSecondaryContainer.copy(alpha = .78f) else colors.onSurfaceVariant
+                if (oneLine) {
+                    // 固定单行极简键帽卡：左图钉（多选时为勾选圈）+ 单行正文 + 右侧「⋯」，无左侧强调竖条。
+                    Row(
+                        modifier = Modifier.fillMaxSize().padding(start = 8.dp, end = if (selecting) 8.dp else 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (selecting) {
+                            Icon(
+                                if (chosen) Icons.Outlined.CheckCircle else Icons.Outlined.RadioButtonUnchecked,
+                                if (chosen) "已选" else "未选",
+                                Modifier.size(16.dp)
+                                    .semantics { selected = chosen; role = Role.Checkbox }
+                                    .testTag("clipboard-selection:${card.key}"),
+                                tint = if (chosen) colors.primary else metaColor,
+                            )
+                            Spacer(Modifier.width(6.dp))
+                        } else if (pinned) {
+                            Icon(
+                                Icons.Outlined.PushPin,
+                                "已固定",
+                                Modifier.size(14.dp).testTag("clipboard-pin:${card.key}"),
+                                tint = pinAccent.copy(alpha = .9f),
+                            )
+                            Spacer(Modifier.width(6.dp))
+                        }
+                        Text(
+                            preview,
+                            modifier = Modifier.weight(1f),
+                            color = contentColor,
+                            fontSize = 13.5.sp,
+                            lineHeight = 18.5.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        if (!selecting) {
+                            Box(
+                                Modifier.size(28.dp, 36.dp)
+                                    .testTag("clipboard-card-more:${card.key}")
+                                    .clickable(role = Role.Button, onClick = onLongClick),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(Icons.Outlined.MoreHoriz, "更多操作", Modifier.size(15.dp), tint = metaColor.copy(alpha = .75f))
+                            }
+                        }
+                    }
+                } else {
+                    // 精致标签极简键帽卡（双列、列表、分组统一风格）：顶栏类型图标 + 标签 + 时间 + 右侧「⋯」，正文与片段互不遮挡。
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp)) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            if (selecting) {
+                                Icon(
+                                    if (chosen) Icons.Outlined.CheckCircle else Icons.Outlined.RadioButtonUnchecked,
+                                    if (chosen) "已选" else "未选",
+                                    Modifier.size(16.dp)
+                                        .semantics { selected = chosen; role = Role.Checkbox }
+                                        .testTag("clipboard-selection:${card.key}"),
+                                    tint = if (chosen) colors.primary else metaColor,
+                                )
+                                Spacer(Modifier.width(6.dp))
+                            } else if (pinned) {
+                                Icon(
+                                    Icons.Outlined.PushPin,
+                                    "已固定",
+                                    Modifier.size(13.dp).testTag("clipboard-pin:${card.key}"),
+                                    tint = pinAccent.copy(alpha = .9f),
+                                )
+                                Spacer(Modifier.width(4.dp))
+                            }
+                            Icon(typeBadge.icon, null, Modifier.size(12.dp), tint = metaColor)
+                            Spacer(Modifier.width(4.dp))
+                            Text(typeBadge.label, color = metaColor, fontSize = 10.5.sp, lineHeight = 14.sp,
+                                fontWeight = FontWeight.Medium, maxLines = 1)
+                            if (relativeTime.isNotEmpty()) {
+                                Spacer(Modifier.width(6.dp))
+                                Text(relativeTime, color = metaColor.copy(alpha = .68f), fontSize = 10.sp, lineHeight = 14.sp, maxLines = 1)
+                            }
+                            Spacer(Modifier.weight(1f))
+                            if (!selecting) {
+                                Box(
+                                    Modifier.height(20.dp).widthIn(min = 24.dp)
+                                        .testTag("clipboard-card-more:${card.key}")
+                                        .clickable(role = Role.Button, onClick = onLongClick),
+                                    contentAlignment = Alignment.CenterEnd,
+                                ) {
+                                    Icon(Icons.Outlined.MoreHoriz, "更多操作", Modifier.size(15.dp), tint = metaColor.copy(alpha = .78f))
+                                }
+                            }
+                        }
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            preview,
+                            modifier = Modifier.fillMaxWidth(),
+                            color = contentColor,
+                            fontSize = 14.sp,
+                            lineHeight = 19.5.sp,
+                            maxLines = if (previewHeight != null) 3 else maxLines,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        if (snippets.isNotEmpty() && onSnippet != null) {
+                            Spacer(Modifier.height(6.dp))
+                            ClipboardSnippetRow(snippets, card.key, onSnippet)
+                        }
+                    }
                 }
             }
             is ClipboardCard.Image -> {
@@ -1349,25 +1476,17 @@ private fun ClipboardRecordCard(
                         x += spacing
                     }
                 }
+                if (pinned) {
+                    val cornerAlign = if (oneLine) Alignment.CenterEnd else Alignment.TopEnd
+                    ClipboardCardBadge(Icons.Outlined.PushPin, "已固定",
+                        Modifier.align(cornerAlign).padding(4.dp), "clipboard-pin:${card.key}", tint = pinAccent)
+                }
+                if (selecting) {
+                    ClipboardCardBadge(if (chosen) Icons.Outlined.CheckCircle else Icons.Outlined.RadioButtonUnchecked,
+                        if (chosen) "已选" else "未选", Modifier.align(Alignment.TopStart).padding(4.dp)
+                            .semantics { selected = chosen; role = Role.Checkbox }, "clipboard-selection:${card.key}")
+                }
             }
-        }
-        if (pinned) {
-            val atStart = !selecting && card is ClipboardCard.Text
-            val corner = if (atStart) Alignment.CenterStart else if (oneLine) Alignment.CenterEnd else Alignment.TopEnd
-            ClipboardCardBadge(Icons.Outlined.Lock, "已固定",
-                Modifier.align(corner).padding(4.dp), "clipboard-pin:${card.key}")
-        }
-        if (!selecting && card is ClipboardCard.Text) {
-            Box(Modifier.align(Alignment.BottomEnd).size(28.dp, 40.dp)
-                .testTag("clipboard-card-more:${card.key}")
-                .clickable(role = Role.Button, onClick = onLongClick), contentAlignment = Alignment.CenterEnd) {
-                Icon(Icons.Outlined.MoreVert, "更多操作", Modifier.size(18.dp), tint = colors.onSurfaceVariant)
-            }
-        }
-        if (selecting) {
-            ClipboardCardBadge(if (chosen) Icons.Outlined.CheckCircle else Icons.Outlined.RadioButtonUnchecked,
-                if (chosen) "已选" else "未选", Modifier.align(Alignment.TopStart).padding(4.dp)
-                    .semantics { selected = chosen; role = Role.Checkbox }, "clipboard-selection:${card.key}")
         }
     }
 }
@@ -1381,16 +1500,17 @@ private fun ClipboardRecordCard(
 @Composable
 private fun ClipboardSnippetRow(snippets: List<String>, key: String, onSnippet: (String) -> Unit, modifier: Modifier = Modifier) {
     val colors = MaterialTheme.colorScheme
+    val dark = colors.surface.luminance() < .5f
     val feedback = LocalClipboardFeedback.current
     FlowRow(modifier.fillMaxWidth().testTag("clipboard-snippets:$key"), maxLines = 2,
-        horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        horizontalArrangement = Arrangement.spacedBy(5.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
         snippets.forEachIndexed { index, part ->
-            Box(Modifier.heightIn(min = 30.dp).widthIn(max = 220.dp).clip(RoundedCornerShape(8.dp))
-                .background(colors.onSurface.copy(alpha = .07f))
+            Box(Modifier.heightIn(min = 24.dp).widthIn(max = 220.dp).clip(RoundedCornerShape(6.dp))
+                .background(colors.onSurface.copy(alpha = if (dark) .09f else .055f))
                 .clickable(role = Role.Button, onClickLabel = "只上屏这一段") { feedback?.invoke(); onSnippet(part) }
-                .padding(horizontal = 10.dp, vertical = 5.dp)
+                .padding(horizontal = 8.dp, vertical = 3.dp)
                 .testTag("clipboard-snippet:$key:$index"), contentAlignment = Alignment.CenterStart) {
-                Text(part, color = colors.onSurfaceVariant, fontSize = 13.sp, lineHeight = 18.sp,
+                Text(part, color = colors.onSurfaceVariant, fontSize = 11.5.sp, lineHeight = 16.sp,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
@@ -1426,7 +1546,7 @@ private fun ClipboardGroupSortList(cards: List<ClipboardCard>, chosenKeys: Set<S
     val drag = rememberDragOrder(cards.map { it.key }, onSave)
     val rows = drag.order.mapNotNull(byKey::get)
     androidx.compose.foundation.lazy.LazyColumn(Modifier.fillMaxSize().testTag("clipboard-sort-list"), state = drag.list,
-        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         item(key = "#sort-header") {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 val all = cards.isNotEmpty() && chosenKeys.containsAll(cards.map { it.key })
@@ -1439,10 +1559,8 @@ private fun ClipboardGroupSortList(cards: List<ClipboardCard>, chosenKeys: Set<S
             val card = rows[index]
             val chosen = card.key in chosenKeys
             val dragging = drag.dragging == card.key
-            val shape = RoundedCornerShape(12.dp)
-            Row(Modifier.fillMaxWidth().then(dragOrderItem(drag, card.key)).clip(shape)
-                .background(if (dragging) androidx.compose.ui.graphics.lerp(rowColor, colors.primary, .2f) else rowColor)
-                .border(if (dragging) 2.dp else 0.dp, if (dragging) colors.primary else Color.Transparent, shape)
+            Row(Modifier.fillMaxWidth().then(dragOrderItem(drag, card.key))
+                .clipboardKeycapSurface(corner = 12.dp, highlighted = dragging)
                 .semantics { selected = chosen }
                 .clickable(role = Role.Checkbox, onClickLabel = if (chosen) "取消选择" else "选择") { onToggle(card.key) }
                 .heightIn(min = ClipboardPinnedRowHeight).padding(horizontal = 12.dp, vertical = 8.dp)
@@ -1483,12 +1601,18 @@ private fun ClipboardSectionSelectAll(label: String, all: Boolean, tag: String, 
 }
 
 @Composable
-private fun ClipboardCardBadge(icon: ImageVector, description: String, modifier: Modifier, tag: String) {
+private fun ClipboardCardBadge(
+    icon: ImageVector,
+    description: String,
+    modifier: Modifier,
+    tag: String,
+    tint: Color = MaterialTheme.colorScheme.onSurface,
+) {
     val colors = MaterialTheme.colorScheme
-    Box(modifier.testTag(tag).clip(RoundedCornerShape(4.dp))
+    Box(modifier.testTag(tag).clip(RoundedCornerShape(6.dp))
         .background(frostedKeyColor(clipboardCardColor(), colors.onSurface,
-            LocalKeyboardInputPreferences.current.frostedGlass)).padding(2.dp)) {
-        Icon(icon, description, Modifier.size(16.dp), tint = colors.onSurface)
+            LocalKeyboardInputPreferences.current.frostedGlass)).padding(3.dp)) {
+        Icon(icon, description, Modifier.size(14.dp), tint = tint)
     }
 }
 
@@ -1529,16 +1653,45 @@ private fun PinsFoldPill(label: String, expanded: Boolean, content: Color, modif
 }
 
 /** One fixed height for a pinned record: a single line of text, or a thin strip of a picture. */
-internal val ClipboardPinnedRowHeight = 40.dp
+internal val ClipboardPinnedRowHeight = 38.dp
 
 /**
- * Cards sit just above the panel in the theme's own colors (dark panel → slightly lighter dark
- * card, light panel → slightly darker light card), instead of a fixed mid gray.
+ * 极简键帽卡片表面（浅色纯白轻阴影 + 细描边，深色高对比深灰键帽 + 细描边；兼容纯黑 AMOLED、磨砂与液态玻璃）。
+ */
+@Composable
+private fun Modifier.clipboardKeycapSurface(corner: Dp, highlighted: Boolean = false): Modifier {
+    val colors = MaterialTheme.colorScheme
+    val dark = colors.surface.luminance() < .5f
+    val glass = LocalKeyboardInputPreferences.current.frostedGlass
+    val liquid = com.kingzcheung.xime.ui.theme.LiquidGlass.surfacesOn()
+    val shape = RoundedCornerShape(corner)
+    val fill = frostedKeyColor(if (highlighted) colors.secondaryContainer else clipboardCardColor(), colors.onSurface, glass)
+    val showShadow = !dark && !glass.enabled && !liquid && !highlighted
+    val borderAlpha = when {
+        colors.surface.isNearBlack() -> idleBorderAlpha(colors.surface)
+        dark -> .12f
+        else -> .09f
+    }
+    return this
+        .then(if (showShadow) Modifier.shadow(1.dp, shape, ambientColor = Color.Black.copy(alpha = .05f), spotColor = Color.Black.copy(alpha = .07f)) else Modifier)
+        .clip(shape)
+        .background(fill)
+        .then(
+            if (!highlighted && liquid) Modifier.liquidGlassEdge(corner)
+            else Modifier.border(if (highlighted) 2.dp else .5.dp, if (highlighted) colors.primary else colors.onSurface.copy(alpha = borderAlpha), shape)
+        )
+}
+
+/**
+ * 极简键帽卡片底色：浅色主题用纯白键帽底（面板本身已是纯白时微调柔灰区分层级），深色主题用略高于底面的深灰键帽底。
  */
 @Composable
 private fun clipboardCardColor(): Color {
     val colors = MaterialTheme.colorScheme
-    val dark = colors.surface.luminance() < .5f
-    return androidx.compose.ui.graphics.lerp(colors.surface, colors.onSurface, if (dark) .10f else .06f)
-        .copy(alpha = 1f)
+    val lum = colors.surface.luminance()
+    return when {
+        lum < .5f -> androidx.compose.ui.graphics.lerp(colors.surface, colors.onSurface, .085f).copy(alpha = 1f)
+        lum > .97f -> Color(0xFFF8F9FB)
+        else -> Color.White
+    }
 }
