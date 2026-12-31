@@ -70,8 +70,8 @@ class ClipboardManager private constructor(private val context: Context) {
         private const val INTERNAL_IMAGE_CLIP_LABEL = "cyime_image"
         /** Label of text written by clipboard sync, so history files it as received from another device. */
         internal const val RECEIVED_CLIP_LABEL = "cyime_received"
-        /** 短信验证码只用一次：自动复制 10 分钟后从系统剪贴板删掉。 */
-        internal const val SMS_CODE_LIFETIME_MS = 10 * 60_000L
+        /** 短信验证码默认 1 小时后从系统剪贴板失效删除。 */
+        internal const val SMS_CODE_LIFETIME_MS = 60 * 60_000L
         /** 默认（「退格不删建议条」关着）：候选栏提示验证码 3 分钟，和以前一样。 */
         internal const val SMS_CODE_SUGGESTION_MS = 3 * 60_000L
         /** 打开「退格不删建议条」后：验证码建议条常驻 10 秒，切换应用、失焦都不打断（用户 12-09）。 */
@@ -79,7 +79,7 @@ class ClipboardManager private constructor(private val context: Context) {
         /** 别的设备发来的验证码：剪贴板描述里记着几点清掉（System.currentTimeMillis），见 VerificationCodeRelay。 */
         internal const val CODE_EXPIRES_EXTRA = "cyime.code_expires_at"
 
-        /** 验证码几点从剪贴板清掉：本机短信 10 分钟；别的设备发来的按它带的时间，最多也是 10 分钟。 */
+        /** 验证码几点从剪贴板清掉：本机短信默认 1 小时；别的设备发来的按它带的时间，最多也是 1 小时。 */
         internal fun smsCodeExpiresAt(timestamp: Long, expiresAt: Long): Long =
             if (expiresAt > 0) minOf(expiresAt, timestamp + SMS_CODE_LIFETIME_MS) else timestamp + SMS_CODE_LIFETIME_MS
 
@@ -369,15 +369,30 @@ class ClipboardManager private constructor(private val context: Context) {
     val verificationCode: StateFlow<ClipboardItem?> = _verificationCode.asStateFlow()
     /** 已经给候选栏提示过的那条短信验证码：剪贴板里再读到同一条（我们自己写的、或短信应用自动复制的）不再提示第二次。 */
     @Volatile private var offeredSmsCode: SmsCodeInbox.Code? = null
+    private var smsInboxObserver: android.database.ContentObserver? = null
 
     init {
         // 短信验证码由短信接收直接交来，不等读剪贴板（见 SmsCodeInbox）。
         scope.launch { SmsCodeInbox.latest.collect { code -> if (code != null) offerSmsCode(code) } }
+        smsInboxObserver = SmsCodeInbox.observeInbox(context) { checkSmsInboxAsync() }
+    }
+
+    private fun checkSmsInboxAsync() {
+        scope.launch(Dispatchers.IO) {
+            val code = SmsCodeInbox.checkInbox(context, SMS_CODE_LIFETIME_MS) ?: return@launch
+            val remaining = code.arrivedAt + SMS_CODE_LIFETIME_MS - System.currentTimeMillis()
+            if (remaining <= 0L) return@launch
+            withContext(Dispatchers.Main) {
+                runCatching { copyReceivedCodeToSystemClipboard(code.text, remaining) }
+            }
+        }
     }
 
     private fun offerSmsCode(code: SmsCodeInbox.Code) {
         val now = System.currentTimeMillis()
-        if (offeredSmsCode == code || !smsCodeSuggested(code.arrivedAt, now, codeSuggestionWindowMs)) return
+        val prev = offeredSmsCode
+        if (prev != null && prev.text == code.text && kotlin.math.abs(prev.arrivedAt - code.arrivedAt) < 10_000L) return
+        if (!smsCodeSuggested(code.arrivedAt, now, codeSuggestionWindowMs)) return
         offeredSmsCode = code
         _verificationCode.value = ClipboardItem(text = code.text, timestamp = code.arrivedAt)
         Handler(Looper.getMainLooper()).postDelayed({ dismissVerificationCode(code.arrivedAt) },
@@ -407,6 +422,7 @@ class ClipboardManager private constructor(private val context: Context) {
         // 「保留时间」 runs out while nothing is copied too; checked whenever the keyboard opens.
         if (SettingsPreferences.getClipboardKeepDays(context) != ClipboardRetention.NEVER) scope.launch { trimHistory() }
         readMissedCopy()
+        checkSmsInboxAsync()
     }
 
     /**

@@ -1,5 +1,6 @@
 package com.kingzcheung.xime.ui.render
 
+import android.Manifest.permission.READ_SMS
 import android.Manifest.permission.RECEIVE_SMS
 import android.app.Application
 import android.content.pm.PackageManager.PERMISSION_DENIED
@@ -31,7 +32,7 @@ class VerificationCodePermissionTest {
     @Test fun grantingInSettingsCompletesRequestedEnableButRespectsExplicitOff() {
         val app = rule.activity.application
         val scenario = rule.activityRule.scenario
-        shadowOf(app).denyPermissions(RECEIVE_SMS)
+        shadowOf(app).denyPermissions(RECEIVE_SMS, READ_SMS)
         rule.setContent { MaterialTheme { VerificationCodeSettings() } }
         // 第一个开关是「新短信验证码自动复制」；下面还有「验证码发到其他设备」。
         val toggle = rule.onAllNodes(isToggleable())[0]
@@ -40,8 +41,12 @@ class VerificationCodePermissionTest {
         rule.runOnIdle {
             val activity = rule.activity
             val request = shadowOf(activity).lastRequestedPermission
-            assertArrayEquals(arrayOf(RECEIVE_SMS), request.requestedPermissions)
-            activity.onRequestPermissionsResult(request.requestCode, arrayOf(RECEIVE_SMS), intArrayOf(PERMISSION_DENIED))
+            assertArrayEquals(arrayOf(RECEIVE_SMS, READ_SMS), request.requestedPermissions)
+            activity.onRequestPermissionsResult(
+                request.requestCode,
+                arrayOf(RECEIVE_SMS, READ_SMS),
+                intArrayOf(PERMISSION_DENIED, PERMISSION_DENIED),
+            )
         }
         scenario.moveToState(Lifecycle.State.CREATED)
         scenario.moveToState(Lifecycle.State.RESUMED)

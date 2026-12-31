@@ -83,13 +83,16 @@ object ContactSuggestions {
         PluginManager.isInitialized && PluginManager.getAllInstallPlugins().any { it.id == pluginId && it.capabilities?.contacts == true }
     }.getOrDefault(false)
 
+    fun isEnabled(context: Context): Boolean =
+        SettingsPreferences.isContactsSuggestionsEnabled(context) || enabledPluginId(context) != null
+
     /**
-     * 按插件开关和权限开始或停止；表还没有、或通讯录改过时在后台（重新）读。
-     * 弹出键盘、拨插件开关、卸载插件时调用；主线程调用，只读偏好和权限。
+     * 按内置开关 / 插件开关和权限开始或停止；表还没有、或通讯录改过时在后台（重新）读。
+     * 弹出键盘、拨开关、卸载插件时调用；主线程调用，只读偏好和权限。
      */
     fun sync(context: Context) {
         val app = context.applicationContext
-        if (enabledPluginId(app) == null || !hasPermission(app)) {
+        if (!isEnabled(app) || !hasPermission(app)) {
             clear()
             return
         }

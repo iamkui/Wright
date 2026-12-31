@@ -254,6 +254,10 @@ class DoublePinyinSchemeTest {
         assertFalse(merged.contains(DoublePinyinScheme.PAUSE_PREFIX) || merged.contains("cyime_omission_schema") ||
             merged.contains("cyime_pause_correction") || merged.contains("max_keys"))
         assertTrue(merged.contains("  dependencies:\n    - melt_eng\n"))
+
+        val mergedWithEnglish = custom.layoutSchema(text, layout, "十八键", listOf("q", "we", "xc"), "cyime_layout_en_test")
+        assertTrue(mergedWithEnglish.contains("  dependencies:\n    - cyime_layout_en_test\n"))
+        assertTrue(mergedWithEnglish.contains("melt_eng:\n  prism: cyime_layout_en_test\n  enable_completion: false\n"))
     }
 
     /** 带 derive 的拼写运算：derive（和 abbrev）保留原拼写并加上改写后的拼写；没匹配上的不算新拼写。 */

@@ -23,6 +23,8 @@ import androidx.compose.material.icons.automirrored.outlined.Undo
 import androidx.compose.material.icons.outlined.Build
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.CloudDownload
+import androidx.compose.material.icons.outlined.Person
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Settings
@@ -380,6 +382,61 @@ internal fun PredictionSwitches(chineseEnabled: Boolean, loading: Boolean, onChi
         if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
         HorizontalDivider()
         EnglishSuggestionToggles()
+        HorizontalDivider()
+        ContactsSuggestionToggle()
+    }
+}
+
+@Composable
+private fun ContactsSuggestionToggle() {
+    val context = LocalContext.current
+    fun hasPermission() = com.kingzcheung.xime.contacts.ContactSuggestions.hasPermission(context)
+    var enabled by remember {
+        mutableStateOf(SettingsPreferences.isContactsSuggestionsEnabled(context) && hasPermission())
+    }
+    var denied by rememberSaveable { mutableStateOf(false) }
+    val launcher = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        denied = !granted
+        SettingsPreferences.setContactsSuggestionsEnabled(context, granted)
+        enabled = granted
+        com.kingzcheung.xime.contacts.ContactSuggestions.sync(context)
+    }
+    androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+        val granted = hasPermission()
+        if (denied && granted) {
+            denied = false
+            SettingsPreferences.setContactsSuggestionsEnabled(context, true)
+            enabled = true
+            com.kingzcheung.xime.contacts.ContactSuggestions.sync(context)
+        } else {
+            enabled = granted && SettingsPreferences.isContactsSuggestionsEnabled(context)
+        }
+    }
+    SettingsToggleItem(
+        icon = Icons.Outlined.Person,
+        title = "通讯录人名联想",
+        subtitle = "仅在内存索引联系人姓名（支持全拼/双拼/18键/九键），不写入词库与备份",
+        checked = enabled,
+        onCheckedChange = { checked ->
+            denied = false
+            if (checked && !hasPermission()) {
+                launcher.launch(android.Manifest.permission.READ_CONTACTS)
+            } else {
+                SettingsPreferences.setContactsSuggestionsEnabled(context, checked)
+                enabled = checked
+                com.kingzcheung.xime.contacts.ContactSuggestions.sync(context)
+            }
+        },
+    )
+    if (denied) {
+        Text(
+            "未获得通讯录权限。请在系统设置 → 应用 → Wright → 权限里允许读取通讯录。",
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.error,
+        )
     }
 }
 

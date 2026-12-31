@@ -25,7 +25,9 @@ import com.kingzcheung.xime.settings.SettingsPreferences
 /** [inSection] false：只画两行，放进调用方自己的分组（剪贴板页的「隐私」）。 */
 internal fun VerificationCodeSettings(inSection: Boolean = true) {
     val context = LocalContext.current
-    fun hasPermission() = ContextCompat.checkSelfPermission(context, Manifest.permission.RECEIVE_SMS) == PackageManager.PERMISSION_GRANTED
+    fun hasReceivePermission() = ContextCompat.checkSelfPermission(context, Manifest.permission.RECEIVE_SMS) == PackageManager.PERMISSION_GRANTED
+    fun hasReadPermission() = ContextCompat.checkSelfPermission(context, Manifest.permission.READ_SMS) == PackageManager.PERMISSION_GRANTED
+    fun hasPermission() = hasReceivePermission() || hasReadPermission()
     var enabled by remember { mutableStateOf(SettingsPreferences.isSmsCodeEnabled(context) && hasPermission()) }
     var denied by rememberSaveable { mutableStateOf(false) }
     var status by remember { mutableStateOf(com.kingzcheung.xime.clipboard.SmsCodeInbox.status(context)) }
@@ -33,9 +35,12 @@ internal fun VerificationCodeSettings(inSection: Boolean = true) {
     LaunchedEffect(context) { com.kingzcheung.xime.clipboard.sync.VerificationCodeRelay.status(context) }
     fun setEnabled(value: Boolean) {
         SettingsPreferences.setSmsCodeEnabled(context, value)
+        if (value) com.kingzcheung.xime.clipboard.SmsCodeInbox.markEnabled(context)
+        else com.kingzcheung.xime.clipboard.SmsCodeInbox.clearEnabled(context)
         enabled = value
     }
-    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { results ->
+        val granted = results.values.any { it } || hasPermission()
         denied = !granted
         setEnabled(granted)
     }
@@ -64,8 +69,11 @@ internal fun VerificationCodeSettings(inSection: Boolean = true) {
     }
     VerificationCodeSettingsCard(enabled, denied, receiveStatus = verificationCodeReceiveStatus(enabled, status), inSection = inSection, onToggle = { checked ->
         denied = false
-        if (checked && !hasPermission()) launcher.launch(Manifest.permission.RECEIVE_SMS)
-        else setEnabled(checked)
+        if (checked && (!hasReceivePermission() || !hasReadPermission())) {
+            launcher.launch(arrayOf(Manifest.permission.RECEIVE_SMS, Manifest.permission.READ_SMS))
+        } else {
+            setEnabled(checked)
+        }
     }, sendToDevices = sendToDevices, sendLock = verificationCodeSendLock(enabled, syncEnabled),
         sendStatus = verificationCodeSendStatus(enabled, sendToDevices, syncEnabled, deliveryStatus),
         onSendToDevices = {
@@ -128,7 +136,7 @@ private fun VerificationCodeRows(enabled: Boolean, denied: Boolean, receiveStatu
     sendStatus: List<String>, onSendToDevices: (Boolean) -> Unit, onToggle: (Boolean) -> Unit) {
         Column {
             SettingsToggleItem(Icons.Outlined.Sms, "新短信验证码自动复制",
-                "只复制新短信里的验证码，不读历史短信、不进剪贴板历史，10 分钟后删除",
+                "只复制新短信里的验证码，不读历史短信、不进剪贴板历史，1 小时后删除",
                 enabled, onToggle)
             for (line in receiveStatus) Text(line, modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

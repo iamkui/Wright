@@ -34,6 +34,7 @@ class VerificationCodeSmsReceiver : BroadcastReceiver() {
             val clip = ClipData.newPlainText(CLIP_LABEL, code)
             clip.description.extras = PersistableBundle().apply {
                 putBoolean("android.content.extra.IS_SENSITIVE", true)
+                putLong(ClipboardManager.CODE_EXPIRES_EXTRA, arrivedAt + ClipboardManager.SMS_CODE_LIFETIME_MS)
             }
             val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
             clipboard.setPrimaryClip(clip)

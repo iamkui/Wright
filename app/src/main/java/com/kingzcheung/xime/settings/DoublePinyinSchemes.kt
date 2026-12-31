@@ -207,10 +207,14 @@ object DoublePinyinSchemes {
         val wanted = layouts.filter { it.mergedGroups.isNotEmpty() }
         val base26 by lazy { if (scheme.id == BASE) flypyBase else scheme.schema(flypyBase) }
         for (layout in wanted) {
+            val englishId = layout.englishSchemaId
+            if (englishId != null) {
+                layout.englishSchema()?.let { writeIfChanged(File(rimeDir, "$englishId.schema.yaml"), it) }
+            }
             val id = DoublePinyinScheme.layoutVariantId(scheme.id, layout.id)
             val file = File(rimeDir, "$id.schema.yaml")
             if (!file.exists() || ownsLayoutFile(file, id))
-                writeIfChanged(file, scheme.layoutSchema(base26, id, layout.name, layout.mergedGroups))
+                writeIfChanged(file, scheme.layoutSchema(base26, id, layout.name, layout.mergedGroups, englishId))
         }
         val keep = wanted.map { it.id }.toSet()
         layoutVariantFiles(rimeDir, scheme.id).filter { (_, layoutId) -> layoutId !in keep }.forEach { (file, _) -> file.delete() }

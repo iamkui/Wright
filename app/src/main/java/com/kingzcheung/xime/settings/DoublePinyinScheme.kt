@@ -417,7 +417,13 @@ data class DoublePinyinScheme(
      * 合并键的代表字母是小写，和精确字母同形，不能再套 26 键的编码显示（会把 we 键的 w 显示成另一个音节），
      * 屏上编码按首选读音换成本方案的双拼键（同 14 键）。临键纠错按 26 键位置算，合并键上不开。
      */
-    fun layoutSchema(base26: String, layoutVariantId: String, layoutName: String, groups: List<String>): String {
+    fun layoutSchema(
+        base26: String,
+        layoutVariantId: String,
+        layoutName: String,
+        groups: List<String>,
+        englishSchemaId: String? = null,
+    ): String {
         require(this == FLYPY || valid())
         var text = base26.replace("\r\n", "\n").lineSequence().dropWhile { it.startsWith(GENERATED_MARK) }.joinToString("\n")
         val header = Regex("(?ms)^schema:\\n.*?(?=^\\S)").find(text) ?: error("双拼方案缺少 schema 段")
@@ -447,6 +453,7 @@ data class DoublePinyinScheme(
         text = text.replace(Regex("(?m)^    - ${Regex.escape(PAUSE_PREFIX)}\\S+[ \\t]*\\n"), "")
             .replace(Regex("(?m)^cyime_omission_schema:.*\\n"), "")
             .replace(Regex("(?m)^cyime_pause_correction:[ \\t]*\\n(?:  .*\\n)*"), "")
+        englishSchemaId?.let { text = CustomKeyboardLayout.withLayoutEnglish(text, it) }
         return "$GENERATED_MARK$layoutVariantId\n$text"
     }
 
